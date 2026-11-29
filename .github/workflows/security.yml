@@ -29,7 +29,7 @@ jobs:
       # ("Dependency review is not supported on this repository"). Don't let
       # that block CI; remove continue-on-error once the dependency graph is
       # enabled in repo settings.
-      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec
         continue-on-error: true
         with:
           fail-on-severity: high
@@ -62,13 +62,13 @@ jobs:
       # Resolved before CodeQL starts tracing, so fetching dependencies is not traced.
       - name: Resolve Swift dependencies
         run: swift package --package-path server resolve
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
         with:
           languages: swift
           build-mode: manual
       - name: Build server
         run: swift build --package-path server
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
         with:
           category: /language:swift
 
@@ -109,7 +109,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
         with:
           cache-provider: basic
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
         with:
           languages: java-kotlin
           build-mode: manual
@@ -117,6 +117,6 @@ jobs:
       # daemon started earlier and no build-cache hits that would skip compilation.
       - name: Build Studio
         run: studio/gradlew -p studio :composeApp:compileKotlinDesktop --no-daemon --no-build-cache --rerun-tasks
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
         with:
           category: /language:java-kotlin
