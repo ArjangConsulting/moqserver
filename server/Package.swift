@@ -243,7 +243,10 @@ let package = Package(
             dependencies: [
                 .target(name: "MoqCore")
             ],
-            path: "Tests/MoqCoreTests"
+            path: "Tests/MoqCoreTests",
+            resources: [
+                .copy("Fixtures")
+            ]
         ),
         .testTarget(
             name: "MoqFormatTests",
