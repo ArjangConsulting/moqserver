@@ -1,5 +1,6 @@
 package com.moqserver.studio
 
+import com.moqserver.studio.domain.RuntimeBody
 import com.moqserver.studio.domain.RuntimeHeader
 import com.moqserver.studio.domain.RuntimeInspectionState
 import com.moqserver.studio.domain.RuntimeQueryParameter
@@ -165,7 +166,23 @@ internal fun decodeRuntimeRequest(value: JsonObject): RuntimeRequest = RuntimeRe
 	query = (value["requestQuery"] as? JsonArray)
 		?.mapNotNull { parameter -> (parameter as? JsonObject)?.let(::decodeRuntimeQueryParameter) }
 		.orEmpty(),
+	body = (value["requestBody"] as? JsonObject)?.let(::decodeRuntimeBody),
 )
+
+private fun decodeRuntimeBody(value: JsonObject): RuntimeBody? {
+	val text = value["value"]?.stringOrNull() ?: return null
+	val encoding = value["encoding"]?.stringOrNull() ?: "utf8"
+	return RuntimeBody(
+		text = text,
+		encoding = encoding,
+		keptBytes = if (encoding == "base64") base64Length(text) else text.encodeToByteArray().size,
+		size = (value["size"] as? JsonPrimitive)?.intOrNull ?: text.length,
+		truncated = (value["truncated"] as? JsonPrimitive)?.booleanOrNull == true,
+		contentType = value["contentType"]?.stringOrNull(),
+		redactions = (value["redactions"] as? JsonArray)?.size ?: 0,
+		withheld = value["withheld"]?.stringOrNull(),
+	)
+}
 
 private fun decodeRuntimeQueryParameter(value: JsonObject): RuntimeQueryParameter? {
 	val name = value["name"]?.stringOrNull() ?: return null
@@ -188,5 +205,14 @@ private fun decodeRuntimeHeader(value: JsonObject): RuntimeHeader? {
 		cookieNames = (value["cookieNames"] as? JsonArray)?.mapNotNull { it.stringOrNull() }.orEmpty(),
 	)
 }
+
+/** The number of bytes `text`, a base64 string, decodes to. */
+internal fun base64Length(text: String): Int {
+	val padding = text.takeLast(2).count { it == '=' }
+	return text.length / BASE64_GROUP * BASE64_BYTES - padding
+}
+
+private const val BASE64_GROUP = 4
+private const val BASE64_BYTES = 3
 
 private fun JsonElement.stringOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content

@@ -17,6 +17,8 @@ data class RuntimeRequest(
 	val claims: Map<String, String> = emptyMap(),
 	/** Captured query parameters in the order sent (`serve --capture-request-query`). */
 	val query: List<RuntimeQueryParameter> = emptyList(),
+	/** The captured request body (`serve --capture-request-bodies <bytes>`), credentials redacted. */
+	val body: RuntimeBody? = null,
 ) {
 	/** No endpoint serves this path; a refused request is not unmatched. */
 	val isUnmatched: Boolean get() = endpoint == null && rejection == null
@@ -40,6 +42,23 @@ data class RuntimeQueryParameter(
 	val value: String? = null,
 	val redacted: Boolean = false,
 	val fingerprint: String? = null,
+)
+
+/**
+ * A captured request body. [text] is UTF-8 text, or base64 when [encoding] is `base64`; [size] is the
+ * size sent. The server replaced [redactions] credentials with `[redacted]`, and stores nothing when
+ * it [withheld] the body.
+ */
+data class RuntimeBody(
+	val text: String,
+	val encoding: String,
+	val size: Int,
+	val truncated: Boolean,
+	val contentType: String? = null,
+	val redactions: Int = 0,
+	val withheld: String? = null,
+	/** Bytes of the body the server kept: the length of [text], decoded when it is base64. */
+	val keptBytes: Int = 0,
 )
 
 /** What `GET /_admin/version` reported; [available] is false for a server that predates the route. */

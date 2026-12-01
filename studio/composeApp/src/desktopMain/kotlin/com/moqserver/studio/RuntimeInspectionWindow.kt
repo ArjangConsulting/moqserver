@@ -186,10 +186,13 @@ internal fun RuntimeInspectionWindow(
 					}
 					if (state.requests.isEmpty()) item { EmptyState(title = RuntimeStrings.EMPTY) }
 					items(state.requests, key = { it.id }) { request ->
-						ContentRow(
-							title = "${request.status} ${request.method} ${request.path}",
-							supportingText = requestSummary(request),
-						)
+						Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.xxs)) {
+							ContentRow(
+								title = "${request.status} ${request.method} ${request.path}",
+								supportingText = requestSummary(request),
+							)
+							request.body?.let { RequestBodySection(it) }
+						}
 					}
 				}
 			}

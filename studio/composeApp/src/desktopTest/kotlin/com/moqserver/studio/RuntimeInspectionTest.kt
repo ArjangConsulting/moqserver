@@ -1,5 +1,6 @@
 package com.moqserver.studio
 
+import com.moqserver.studio.domain.RuntimeBody
 import com.moqserver.studio.domain.RuntimeServerInfo
 import com.moqserver.studio.projectformat.format.FormatServiceException
 import kotlinx.serialization.json.Json
@@ -7,6 +8,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RuntimeInspectionTest {
@@ -102,5 +104,101 @@ class RuntimeInspectionTest {
 		val message = requireNotNull(recoveryMessage(FormatServiceException("E_PROJECT_CHANGED", "conflict")))
 		assertTrue(message.contains("Save As"))
 		assertTrue(message.contains("Reload Project"))
+	}
+
+	@Test
+	fun `a captured body decodes with its content type, redactions and withheld reason`() {
+		val value = Json.parseToJsonElement(
+			"""
+			{"id":"5","method":"POST","path":"/v1/login","status":200,"reason":"declared default",
+			 "requestBody":{"value":"{\"user\":\"ann\",\"password\":\"[redacted]\"}","encoding":"utf8","size":36,
+			   "truncated":false,"contentType":"application/json",
+			   "redactions":[{"path":"$['password']","fingerprint":"aaaaaaaaaaaaaaaa"}]}}
+			""".trimIndent(),
+		).jsonObject
+		val body = requireNotNull(decodeRuntimeRequest(value).body)
+		assertEquals("application/json", body.contentType)
+		assertEquals(1, body.redactions)
+		assertEquals("Body: application/json · 36 bytes · 1 redacted", bodySummary(body))
+	}
+
+	@Test
+	fun `the body summary notes truncation, binary bodies, a missing content type and withheld bodies`() {
+		assertEquals(
+			"Body: application/json · 18234 bytes · truncated, 4 bytes kept",
+			bodySummary(
+				RuntimeBody(
+					text = "{\"a\"",
+					encoding = "utf8",
+					size = 18234,
+					truncated = true,
+					contentType = "application/json",
+					keptBytes = 4,
+				),
+			),
+		)
+		assertEquals("Body: no content type · 2048 bytes · binary", bodySummary(RuntimeBody("AAEC", "base64", 2048, false)))
+		assertEquals(
+			"Body: application/json · 9000 bytes · not stored: JSON this server cannot read: nesting deeper than 64 levels",
+			bodySummary(
+				RuntimeBody(
+					text = "",
+					encoding = "utf8",
+					size = 9000,
+					truncated = false,
+					contentType = "application/json",
+					withheld = "JSON this server cannot read: nesting deeper than 64 levels",
+				),
+			),
+		)
+	}
+
+	@Test
+	fun `body nodes carry the readable path the server prints`() {
+		val body = RuntimeBody(
+			text = """{"items":[{"qty":1}],"content-type":"x","o'k":null}""",
+			encoding = "utf8",
+			size = 50,
+			truncated = false,
+			contentType = "application/json",
+		)
+		assertEquals(
+			listOf(
+				BodyLine("$", 0, "$ {3 member(s)}"),
+				BodyLine("$.items", 1, "items [1 element(s)]"),
+				BodyLine("$.items[0]", 2, "[0] {1 member(s)}"),
+				BodyLine("$.items[0].qty", 3, "qty: 1"),
+				BodyLine("$['content-type']", 1, "content-type: \"x\""),
+				BodyLine("$['o\\'k']", 1, "o'k: null"),
+			),
+			bodyTree(body)?.lines,
+		)
+		assertEquals(true, bodyTree(body)?.complete)
+		assertNull(bodyTree(RuntimeBody("not json", "utf8", 8, false)))
+		assertNull(bodyTree(RuntimeBody("a=1&b=2", "utf8", 7, false)))
+		assertNull(bodyTree(RuntimeBody("{\"a\"", "utf8", 99, truncated = true)))
+		val wide = RuntimeBody((0..600).joinToString(",", "[", "]"), "utf8", 3000, false)
+		assertEquals(MAXIMUM_BODY_LINES, bodyTree(wide)?.lines?.size)
+		assertEquals(false, bodyTree(wide)?.complete)
+	}
+
+	@Test
+	fun `path steps escape names like RFC 9535 normalized paths`() {
+		assertEquals(".qty", pathStep("qty"))
+		assertEquals("._a1", pathStep("_a1"))
+		assertEquals(".é", pathStep("é"))
+		assertEquals("['']", pathStep(""))
+		assertEquals("['1a']", pathStep("1a"))
+		assertEquals("['a b']", pathStep("a b"))
+		assertEquals("['\\\\']", pathStep("\\"))
+		assertEquals("['\\n']", pathStep("\n"))
+		assertEquals("['\\u000b']", pathStep("\u000b"))
+	}
+
+	@Test
+	fun `base64 bodies report their decoded length`() {
+		assertEquals(4, base64Length("AAECAw=="))
+		assertEquals(3, base64Length("AAEC"))
+		assertEquals(5, base64Length("AAECAwQ="))
 	}
 }
