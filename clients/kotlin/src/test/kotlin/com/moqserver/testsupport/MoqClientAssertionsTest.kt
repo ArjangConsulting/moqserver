@@ -13,8 +13,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -202,6 +204,118 @@ class MoqClientAssertionsTest {
         assertEquals(listOf("limited-overrides"), error.missing)
         assertTrue(error.message.orEmpty().contains("unreleased build"))
     }
+
+    private val bodyCapable = """{"version":null,"commit":null,"capabilities":["request-body-predicates"]}"""
+
+    @Test
+    fun `body expectations encode every operator with wire names`() {
+        val expectations =
+            listOf(
+                MoqBodyExpectation.equalTo("$.type", "purchase"),
+                MoqBodyExpectation.equalTo("$.gone", JsonNull),
+                MoqBodyExpectation.oneOf("$.c", "EUR", "USD"),
+                MoqBodyExpectation.contains("$.s", "a").ignoringCase(),
+                MoqBodyExpectation.startsWith("$.s", "b"),
+                MoqBodyExpectation.endsWith("$.s", "c"),
+                MoqBodyExpectation.matchesRegex("$.s", "^d"),
+                MoqBodyExpectation.greaterThan("$.n", 1).and(MoqBodyExpectation.lessThan("$.n", 10)),
+                MoqBodyExpectation.atLeast("$.n", 1.5),
+                MoqBodyExpectation.atMost("$.d", "2026-12-01"),
+                MoqBodyExpectation.type("$.n", MoqBodyExpectation.JsonType.INTEGER),
+                MoqBodyExpectation.length("$.l", 3),
+                MoqBodyExpectation.fingerprint("$.password", "secret"),
+                MoqBodyExpectation.present("$.p"),
+                MoqBodyExpectation.absent("$.coupon"),
+                MoqBodyExpectation.greaterThan("$.items[*].qty", 0).all(),
+                MoqBodyExpectation.equalTo("$.items[*].sku", "A1").none(),
+            )
+        responses += bodyCapable
+        responses += passing
+        MoqClient(baseUrl).query(MoqRequestQuery(body = expectations))
+        val wire = body(1)["body"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(Json.parseToJsonElement("""{"path":"$.type","equals":"purchase"}"""), wire[0])
+        assertEquals(Json.parseToJsonElement("""{"path":"$.gone","equals":null}"""), wire[1])
+        assertEquals(Json.parseToJsonElement("""{"path":"$.c","in":["EUR","USD"]}"""), wire[2])
+        assertEquals(Json.parseToJsonElement("""{"path":"$.s","contains":"a","ignoreCase":true}"""), wire[3])
+        assertEquals("b", wire[4]["startsWith"]?.jsonPrimitive?.content)
+        assertEquals("c", wire[5]["endsWith"]?.jsonPrimitive?.content)
+        assertEquals("^d", wire[6]["matchesRegex"]?.jsonPrimitive?.content)
+        assertEquals(Json.parseToJsonElement("""{"path":"$.n","gt":1,"lt":10}"""), wire[7])
+        assertEquals(1.5, wire[8]["gte"]?.jsonPrimitive?.double)
+        assertEquals("2026-12-01", wire[9]["lte"]?.jsonPrimitive?.content)
+        assertEquals("integer", wire[10]["type"]?.jsonPrimitive?.content)
+        assertEquals(3, wire[11]["length"]?.jsonPrimitive?.int)
+        assertEquals(Json.parseToJsonElement("""{"path":"$.password","fingerprintOf":"secret"}"""), wire[12])
+        assertTrue(wire[13]["present"]!!.jsonPrimitive.boolean)
+        assertFalse(wire[14]["present"]!!.jsonPrimitive.boolean)
+        assertEquals("all", wire[15]["quantifier"]?.jsonPrimitive?.content)
+        assertEquals("none", wire[16]["quantifier"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `body expectations check the capability once per client and its sessions`() {
+        responses += bodyCapable
+        responses += passing
+        responses += """{"id":"s2"}"""
+        responses += passing
+        val client = MoqClient(baseUrl)
+        client.assertRequest("GET /v1/me", times = 2, body = listOf(MoqBodyExpectation.equalTo("$.type", "purchase")))
+        client.createSession().assertRequest("GET /v1/me", body = listOf(MoqBodyExpectation.present("$.id")))
+        assertEquals(
+            listOf("/_admin/version", "/_admin/requests/query", "/_admin/sessions", "/_admin/requests/query"),
+            sent.map { it.path },
+        )
+    }
+
+    @Test
+    fun `body expectations fail on a server without them, and plain queries skip the check`() {
+        responses += """{"version":"1.0.0","commit":"abc","capabilities":["request-query"]}"""
+        val error =
+            assertFailsWith<MoqMissingCapabilitiesException> {
+                MoqClient(baseUrl).assertRequest(body = listOf(MoqBodyExpectation.present("$.id")))
+            }
+        assertEquals(listOf("request-body-predicates"), error.missing)
+        assertEquals(listOf("/_admin/version"), sent.map { it.path })
+
+        responses += passing
+        MoqClient(baseUrl).assertRequest("GET /v1/me")
+        assertEquals("/_admin/requests/query", sent.last().path)
+        assertFalse(body(1).containsKey("body"))
+    }
+
+    @Test
+    fun `results decode undecided rows and captured bodies, and default undecided for older servers`() {
+        responses +=
+            """
+            {"ok":false,"count":0,"expected":0,"matched":[],"nearMisses":[],"unattributed":[],"message":"m",
+             "undecided":[{"reason":"body truncated: 4 of 9 bytes captured",
+               "request":{"id":"1","timestamp":1,"method":"POST","path":"/e","status":200,"reason":"r",
+                 "requestBody":{"value":"{\"a\"","encoding":"utf8","size":9,"truncated":true,
+                   "contentType":"application/json",
+                   "redactions":[{"path":"$['password']","fingerprint":"aaaaaaaaaaaaaaaa"}]}}}]}
+            """.trimIndent()
+        val result = MoqClient(baseUrl).query(MoqRequestQuery())
+        assertEquals("body truncated: 4 of 9 bytes captured", result.undecided.single().reason)
+        val body = result.undecided.single().request.requestBody!!
+        assertEquals("application/json", body.contentType)
+        assertEquals(listOf(MoqBodyRedaction(path = "$['password']", fingerprint = "aaaaaaaaaaaaaaaa")), body.redactions)
+
+        responses += passing
+        assertEquals(emptyList(), MoqClient(baseUrl).query(MoqRequestQuery()).undecided)
+    }
+
+    @Test
+    fun `suspending body assertions check the capability`() =
+        runBlocking {
+            responses += bodyCapable
+            responses += passing
+            val calls =
+                MoqClient(baseUrl).suspending.assertRequest(
+                    "GET /v1/me", times = 2, body = listOf(MoqBodyExpectation.equalTo("$.type", "purchase")),
+                )
+            assertEquals(2, calls.size)
+            assertEquals(listOf("/_admin/version", "/_admin/requests/query"), sent.map { it.path })
+        }
 
     @Test
     fun `suspending assertions mirror the blocking ones`() =

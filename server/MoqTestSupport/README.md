@@ -77,8 +77,8 @@ try isolated.closeSession() // always release in teardown
 `requests()` returns the session's request history (newest first) as `MoqRequestRecord`s, with the
 matched endpoint, variant, selection reason, and add-on annotations such as the `jwt-claims` `sub`.
 `unmatchedRequests()` returns the requests no endpoint served, and `clearRequests()` resets the
-history. When the server runs with `--capture-request-bodies`, `requestBody` holds what the app sent;
-`requestBody?.jsonObject` parses a complete JSON body.
+history. When the server runs with `--capture-request-bodies`, `requestBody` holds what the app sent,
+with credentials redacted; check it with body expectations (below) rather than parsing it.
 
 ### Checking the server supports what a suite needs
 
@@ -93,9 +93,9 @@ failing later on a missing route. The capability names are listed in
 The server evaluates these checks (`POST /_admin/requests/query`), so Swift, Kotlin and scripts
 agree on what they mean. A failed check throws `MoqRequestAssertionError`, whose description lists
 the near misses or the offending requests. Header expectations need
-`serve --capture-request-headers`, query expectations need `serve --capture-request-query`, and
-claims come from the `jwt-claims` add-on. Without `endpoint`, `assertRequest` counts requests to any
-path.
+`serve --capture-request-headers`, query expectations need `serve --capture-request-query`, body
+expectations need `serve --capture-request-bodies <bytes>`, and claims come from the `jwt-claims`
+add-on. Without `endpoint`, `assertRequest` counts requests to any path.
 
 ```swift
 // GET /v1/me was called twice with this user's Bearer token, the retry with a newer token.
@@ -118,10 +118,28 @@ let signedOut = try isolated.mark()
 // ... sign out and browse ...
 try isolated.assertRequest(endpoint: "GET /v1/me", times: 0, headers: [.present("Authorization")], since: signedOut)
 
+// Exactly one purchase event, however many other events shared the endpoint.
+try isolated.assertRequest(endpoint: "POST /v1/events", times: 1, body: [.equals("$.type", "purchase")])
+
+// Every line had a positive quantity, no coupon was sent, and the refresh token was the expected one.
+try isolated.assertRequest(
+    endpoint: "POST /v1/orders",
+    body: [.greaterThan("$.items[*].qty", 0).all(), .absent("$.coupon"), .fingerprint("$.refresh_token", of: token)])
+
 // In tearDown: no request was rejected, and none from this test's user skipped the session.
 try isolated.assertNoRejectedRequests()
 try isolated.assertAllRequestsCarrySession(claims: ["sub": uid])
 ```
+
+Body paths are RFC 9535 JSONPath (`$.type`, `$.items[*].qty`, `$..id`, `$.items[?@.sku == 'A1']`).
+Values are written as Swift literals (`"purchase"`, `2`, `true`, `nil`, `["a": 1]`), or wrapped
+when they are variables (`.string(uid)`, `.int(Int64(count))`), and compared without type
+conversion, so `"5"` is not `5`. `.all()` and `.none()` change how many selected nodes
+must match. Credential members are redacted by the server, so compare them with `.fingerprint`. The
+client checks once per client that the server supports body expectations (`request-body-predicates`)
+and throws `MoqMissingCapabilitiesError` otherwise. A request whose body could not be checked (it was
+truncated or withheld, or is JSON beyond the server's limits) is listed in `undecided`, and a check
+with `times` fails; for truncated bodies, raise `--capture-request-bodies`.
 
 `times: nil` means at least once. `timeout:` re-checks until the app has made the call. Matched
 requests come back oldest first with `claims` and captured headers. `.fingerprint("Authorization",

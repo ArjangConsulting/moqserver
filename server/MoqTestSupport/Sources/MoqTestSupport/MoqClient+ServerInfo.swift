@@ -18,6 +18,24 @@ public struct MoqServerInfo: Codable, Equatable, Sendable {
     public func supports(_ capability: String) -> Bool { capabilities.contains(capability) }
 }
 
+/// Capabilities a client has confirmed, so checks that run before every query cost one request.
+final class MoqCapabilityCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var confirmed: Set<String> = []
+
+    func isConfirmed(_ capability: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return confirmed.contains(capability)
+    }
+
+    func confirm(_ capability: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        confirmed.insert(capability)
+    }
+}
+
 /// Thrown by `requireCapabilities` when the server lacks behaviour the caller depends on.
 public struct MoqMissingCapabilitiesError: Error, CustomStringConvertible, Sendable {
     public let missing: [String]

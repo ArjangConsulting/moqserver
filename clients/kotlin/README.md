@@ -44,8 +44,8 @@ session.selectVariant("error", "GET", "/users/{id}")
 
 // ... drive the app ...
 
-session.assertNoUnmatchedRequests()                  // fails on any path the bundle doesn't mock
-val sent = session.requests().first { it.path == "/ai" }.requestBody?.jsonObject()  // needs --capture-request-bodies
+// Fails on any path the bundle doesn't mock.
+session.assertNoUnmatchedRequests()
 session.closeSession()
 ```
 
@@ -63,8 +63,9 @@ The server evaluates these checks (`POST /_admin/requests/query`), so Kotlin, Sw
 agree on what they mean. A failed check throws `MoqRequestAssertionException` (an
 `AssertionError`), whose message lists the near misses or the offending requests. Header
 expectations need `serve --capture-request-headers`, query expectations need
-`serve --capture-request-query`, and claims come from the `jwt-claims` add-on. Without an endpoint,
-`assertRequest` counts requests to any path.
+`serve --capture-request-query`, body expectations need `serve --capture-request-bodies <bytes>`, and
+claims come from the `jwt-claims` add-on. Without an endpoint, `assertRequest` counts requests to any
+path.
 
 ```kotlin
 // GET /v1/me was called twice with this user's Bearer token, the retry with a newer token.
@@ -91,10 +92,27 @@ session.assertRequest(
     "GET /v1/me", times = 0, headers = listOf(MoqHeaderExpectation.Present("Authorization")), since = signedOut,
 )
 
+// Exactly one purchase event, however many other events shared the endpoint.
+session.assertRequest("POST /v1/events", times = 1, body = listOf(MoqBodyExpectation.equalTo("$.type", "purchase")))
+
+// Every line had a positive quantity, and no coupon was sent.
+session.assertRequest(
+    "POST /v1/orders",
+    body = listOf(MoqBodyExpectation.greaterThan("$.items[*].qty", 0).all(), MoqBodyExpectation.absent("$.coupon")),
+)
+
 // After the test: no request was rejected, and none from this test's user skipped the session.
 session.assertNoRejectedRequests()
 session.assertAllRequestsCarrySession(claims = mapOf("sub" to uid))
 ```
+
+Body paths are RFC 9535 JSONPath (`$.type`, `$.items[*].qty`, `$..id`, `$.items[?@.sku == 'A1']`).
+Comparisons never convert types, so `"5"` is not `5`; `all()` and `none()` change how many selected
+nodes must match, and `MoqBodyExpectation.fingerprint` compares a credential the server redacted. The
+client checks once per client that the server supports body expectations (`request-body-predicates`)
+and throws `MoqMissingCapabilitiesException` otherwise. A request whose body could not be checked (it
+was truncated or withheld, or is JSON beyond the server's limits) is listed in `undecided`, and a
+check with `times` fails; for truncated bodies, raise `--capture-request-bodies`.
 
 `times = null` means at least once. `timeoutMillis` re-checks until the app has made the call.
 Without `--require-session`, the session check covers global requests recorded after the session

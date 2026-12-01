@@ -4,6 +4,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URI
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -38,6 +40,10 @@ public class MoqClient(
     /** The same calls as `suspend` functions, run on [kotlinx.coroutines.Dispatchers.IO]. */
     public val suspending: SuspendingMoqClient get() = SuspendingMoqClient(this)
 
+    /** Capabilities already confirmed, shared with the session clients made from this one. */
+    internal var confirmedCapabilities: MutableSet<String> =
+        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
     // MARK: Sessions
 
     /** Creates an isolated session and returns a client scoped to it. */
@@ -45,7 +51,9 @@ public class MoqClient(
         val body = send("POST", "/_admin/sessions")
         val result = json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), body)
         val id = result["id"] ?: throw MoqControlException.Transport("Missing session ID")
-        return MoqClient(baseUrl, auth, timeoutMillis, sessionId = id)
+        return MoqClient(baseUrl, auth, timeoutMillis, sessionId = id).also {
+            it.confirmedCapabilities = confirmedCapabilities
+        }
     }
 
     /** Releases this client's session; a no-op for a global client. */
@@ -177,12 +185,21 @@ public class MoqClient(
 
     // MARK: Request assertions
 
-    /** Asks the server to evaluate [query] over this client's request history. */
-    public fun query(query: MoqRequestQuery): MoqRequestQueryResult =
-        json.decodeFromString(
+    /**
+     * Asks the server to evaluate [query] over this client's request history. A query with body
+     * expectations first checks, once per client, that the server supports them: an older server would
+     * ignore them and count every request.
+     */
+    public fun query(query: MoqRequestQuery): MoqRequestQueryResult {
+        if (query.body.isNotEmpty() && BODY_PREDICATES !in confirmedCapabilities) {
+            requireCapabilities(BODY_PREDICATES)
+            confirmedCapabilities.add(BODY_PREDICATES)
+        }
+        return json.decodeFromString(
             MoqRequestQueryResult.serializer(),
             send("POST", "/_admin/requests/query", json.encodeToString(RequestQueryWire.serializer(), query.wire())),
         )
+    }
 
     /** The server's current time, to pass as `since` so a check only sees later requests. */
     public fun mark(): Double {
@@ -208,7 +225,7 @@ public class MoqClient(
 
     /**
      * Asserts that [endpoint] (e.g. `GET /v1/me`) was called [times] times (at least once when
-     * `null`) with every header, query and claim expectation holding, and returns those calls oldest
+     * `null`) with every header, query, body and claim expectation holding, and returns those calls oldest
      * first. Without [endpoint] it counts requests to any path, so `assertRequest(timeoutMillis = 5_000)`
      * checks that the app reached this session at all. [timeoutMillis] waits for calls the app hasn't
      * made yet. [query] needs the server to run with `--capture-request-query`.
@@ -219,7 +236,10 @@ public class MoqClient(
      *     claims = mapOf("sub" to uid))
      * assertTrue(calls[0].claims.getValue("iat").toLong() < calls[1].claims.getValue("iat").toLong())
      * client.assertRequest("GET /v1/items", query = listOf(MoqQueryExpectation.Equals("status", "done")))
+     * client.assertRequest("POST /v1/events", times = 1, body = listOf(MoqBodyExpectation.equalTo("$.type", "purchase")))
      * ```
+     *
+     * [body] needs the server to run with `--capture-request-bodies <bytes>`.
      */
     @JvmOverloads
     public fun assertRequest(
@@ -230,9 +250,11 @@ public class MoqClient(
         since: Double? = null,
         timeoutMillis: Long = 0,
         query: List<MoqQueryExpectation> = emptyList(),
+        body: List<MoqBodyExpectation> = emptyList(),
     ): List<MoqRequestRecord> {
         val request = MoqRequestQuery(
             endpoint = endpoint, since = since, headers = headers, claims = claims, times = times, query = query,
+            body = body,
         )
         return assertQuery(request, timeoutMillis).matched
     }
@@ -347,6 +369,7 @@ public class MoqClient(
         const val READY_PROBE_MILLIS = 2_000
         const val READY_RETRY_MILLIS = 200L
         const val ASSERT_RETRY_MILLIS = 100L
+        const val BODY_PREDICATES = "request-body-predicates"
 
         val json = Json { ignoreUnknownKeys = true }
 

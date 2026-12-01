@@ -82,9 +82,11 @@ public class SuspendingMoqClient(public val client: MoqClient) {
         since: Double? = null,
         timeoutMillis: Long = 0,
         query: List<MoqQueryExpectation> = emptyList(),
+        body: List<MoqBodyExpectation> = emptyList(),
     ): List<MoqRequestRecord> {
         val request = MoqRequestQuery(
             endpoint = endpoint, since = since, headers = headers, claims = claims, times = times, query = query,
+            body = body,
         )
         return assertQuery(request, timeoutMillis).matched
     }

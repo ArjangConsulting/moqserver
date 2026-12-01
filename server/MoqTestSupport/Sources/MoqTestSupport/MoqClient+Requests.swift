@@ -6,21 +6,54 @@ public struct MoqCapturedBody: Decodable, Equatable, Sendable {
     public let value: String
     /// `"utf8"` or `"base64"`.
     public let encoding: String
-    /// Full body size in bytes, before truncation.
+    /// Full body size in bytes as sent, before redaction and truncation.
     public let size: Int
     public let truncated: Bool
+    /// The request's media type, lowercased and without parameters, e.g. `application/json`.
+    public let contentType: String?
+    /// Credentials the server replaced with `[redacted]` before storing the body; `nil` when none.
+    public let redactions: [MoqBodyRedaction]?
+    /// The size of the redacted text, when redaction changed the body; truncation applies to it.
+    public let redactedSize: Int?
+    /// Why the server did not store the body at all (JSON it cannot read, or too many credentials);
+    /// `value` is then empty.
+    public let withheld: String?
 
-    public init(value: String, encoding: String, size: Int, truncated: Bool) {
+    public init(
+        value: String, encoding: String, size: Int, truncated: Bool, contentType: String? = nil,
+        redactions: [MoqBodyRedaction]? = nil, redactedSize: Int? = nil, withheld: String? = nil
+    ) {
         self.value = value
         self.encoding = encoding
         self.size = size
         self.truncated = truncated
+        self.contentType = contentType
+        self.redactions = redactions
+        self.redactedSize = redactedSize
+        self.withheld = withheld
     }
 
-    /// The body parsed as a JSON object, when it is complete UTF-8 JSON.
+    /// The body parsed as a JSON object, when it is complete UTF-8 JSON. Prefer body expectations
+    /// (``MoqBodyExpectation``), which the server evaluates.
     public var jsonObject: [String: Any]? {
         guard encoding == "utf8", !truncated else { return nil }
         return (try? JSONSerialization.jsonObject(with: Data(value.utf8))) as? [String: Any]
+    }
+}
+
+/// A credential the server redacted in a captured body, with the fingerprint of what was sent.
+public struct MoqBodyRedaction: Decodable, Equatable, Sendable {
+    /// For a JSON body, the RFC 9535 normalized path, e.g. `$['user']['password']`.
+    public let path: String?
+    /// For a body that is not JSON, the field name the credential was found under; `nil` for a JWT
+    /// found by its shape, which has neither `path` nor `name`.
+    public let name: String?
+    public let fingerprint: String
+
+    public init(path: String? = nil, name: String? = nil, fingerprint: String) {
+        self.path = path
+        self.name = name
+        self.fingerprint = fingerprint
     }
 }
 

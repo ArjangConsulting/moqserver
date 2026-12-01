@@ -75,6 +75,8 @@ public data class MoqRequestQuery(
     val scope: Scope? = null,
     val includeUnattributed: Boolean? = null,
     val query: List<MoqQueryExpectation> = emptyList(),
+    /** Conditions on the JSON request body; see [MoqBodyExpectation]. */
+    val body: List<MoqBodyExpectation> = emptyList(),
 ) {
     public enum class Scope {
         /** This client's history: its session's, or the global one without a session. */
@@ -95,6 +97,7 @@ public data class MoqRequestQuery(
             unmatched = unmatched, headers = headers.takeIf { it.isNotEmpty() }?.map(::wire),
             claims = claims.takeIf { it.isNotEmpty() }, times = times, scope = scope,
             includeUnattributed = includeUnattributed, query = query.takeIf { it.isNotEmpty() }?.map(::wire),
+            body = body.takeIf { it.isNotEmpty() }?.map { it.wire() },
         )
 
     private fun wire(expectation: MoqHeaderExpectation): HeaderPredicateWire =
@@ -131,6 +134,7 @@ internal data class RequestQueryWire(
     val scope: MoqRequestQuery.Scope? = null,
     val includeUnattributed: Boolean? = null,
     val query: List<QueryPredicateWire>? = null,
+    val body: List<BodyPredicateWire>? = null,
 )
 
 @Serializable
@@ -160,6 +164,17 @@ public data class MoqRequestNearMiss(
     val failed: List<String>,
 )
 
+/**
+ * A request whose body expectations the server could not check: its body was truncated, withheld, or is
+ * JSON beyond the server's limits.
+ */
+@Serializable
+public data class MoqRequestUndecided(
+    val request: MoqRequestRecord,
+    /** Why, e.g. `body truncated: 4096 of 18234 bytes captured`. */
+    val reason: String,
+)
+
 /** The server's verdict on a [MoqRequestQuery]. */
 @Serializable
 public data class MoqRequestQueryResult(
@@ -173,6 +188,12 @@ public data class MoqRequestQueryResult(
     val unattributed: List<MoqRequestRecord> = emptyList(),
     /** A readable verdict, used as the assertion failure message. */
     val message: String,
+    /**
+     * Requests whose body expectations could not be checked (a truncated or withheld body, or JSON beyond
+     * the server's limits). While any exist, a check with `times` fails; for truncated bodies, raise
+     * `serve --capture-request-bodies`. Empty from an older server.
+     */
+    val undecided: List<MoqRequestUndecided> = emptyList(),
 )
 
 /** Thrown by the `assert…` request checks; the message is the server's verdict. */

@@ -106,12 +106,14 @@ public struct MoqRequestQuery: Encodable, Equatable, Sendable {
     public var times: Int?
     public var scope: Scope?
     public var includeUnattributed: Bool?
+    /// Conditions on the JSON request body; see ``MoqBodyExpectation``.
+    public var body: [MoqBodyExpectation]?
 
     public init(
         endpoint: String? = nil, method: String? = nil, path: String? = nil, since: Double? = nil,
         rejected: Bool? = nil, unmatched: Bool? = nil, headers: [MoqHeaderExpectation]? = nil,
         query: [MoqQueryExpectation]? = nil, claims: [String: String]? = nil, times: Int? = nil, scope: Scope? = nil,
-        includeUnattributed: Bool? = nil
+        includeUnattributed: Bool? = nil, body: [MoqBodyExpectation]? = nil
     ) {
         self.endpoint = endpoint
         self.method = method
@@ -125,6 +127,7 @@ public struct MoqRequestQuery: Encodable, Equatable, Sendable {
         self.times = times
         self.scope = scope
         self.includeUnattributed = includeUnattributed
+        self.body = body
     }
 }
 
@@ -132,6 +135,14 @@ public struct MoqRequestNearMiss: Decodable, Equatable, Sendable {
     public let request: MoqRequestRecord
     /// The predicates this request failed, e.g. `authorization scheme Bearer`.
     public let failed: [String]
+}
+
+/// A request whose body expectations the server could not check: its body was truncated, withheld,
+/// or is JSON beyond the server's limits.
+public struct MoqRequestUndecided: Decodable, Equatable, Sendable {
+    public let request: MoqRequestRecord
+    /// Why, e.g. `body truncated: 4096 of 18234 bytes captured`.
+    public let reason: String
 }
 
 /// The server's verdict on a ``MoqRequestQuery``.
@@ -142,10 +153,30 @@ public struct MoqRequestQueryResult: Decodable, Equatable, Sendable {
     /// Matching requests, oldest first, so a test can compare a retry with the first call.
     public let matched: [MoqRequestRecord]
     public let nearMisses: [MoqRequestNearMiss]
+    /// Requests whose body expectations could not be checked (a truncated or withheld body, or JSON
+    /// beyond the server's limits). While any exist, a check with `times` fails; for truncated
+    /// bodies, raise `serve --capture-request-bodies`. Empty from a server without body expectations.
+    public let undecided: [MoqRequestUndecided]
     /// Session-less requests with no token claims, when a session check filtered by claims.
     public let unattributed: [MoqRequestRecord]
     /// A readable verdict, used as the assertion failure message.
     public let message: String
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, count, expected, matched, nearMisses, undecided, unattributed, message
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        ok = try container.decode(Bool.self, forKey: .ok)
+        count = try container.decode(Int.self, forKey: .count)
+        expected = try container.decodeIfPresent(Int.self, forKey: .expected)
+        matched = try container.decode([MoqRequestRecord].self, forKey: .matched)
+        nearMisses = try container.decode([MoqRequestNearMiss].self, forKey: .nearMisses)
+        undecided = try container.decodeIfPresent([MoqRequestUndecided].self, forKey: .undecided) ?? []
+        unattributed = try container.decode([MoqRequestRecord].self, forKey: .unattributed)
+        message = try container.decode(String.self, forKey: .message)
+    }
 }
 
 /// Thrown by the `assert…` request checks; `description` is the server's verdict.
@@ -161,11 +192,23 @@ extension MoqClient {
 
     static func assertionQuery(
         endpoint: String?, times: Int?, headers: [MoqHeaderExpectation], query: [MoqQueryExpectation],
-        claims: [String: String], since: Double?
+        body: [MoqBodyExpectation] = [], claims: [String: String], since: Double?
     ) -> MoqRequestQuery {
         MoqRequestQuery(
             endpoint: endpoint, since: since, headers: headers.isEmpty ? nil : headers,
-            query: query.isEmpty ? nil : query, claims: claims.isEmpty ? nil : claims, times: times)
+            query: query.isEmpty ? nil : query, claims: claims.isEmpty ? nil : claims, times: times,
+            body: body.isEmpty ? nil : body)
+    }
+
+    /// The capability a server needs to answer body expectations.
+    static let bodyPredicatesCapability = "request-body-predicates"
+
+    /// Checks once per client, and its session clients, that the server answers body
+    /// expectations: an older server would ignore them and count every request.
+    func requireBodyPredicates() throws {
+        guard !capabilityCache.isConfirmed(Self.bodyPredicatesCapability) else { return }
+        try requireCapabilities(Self.bodyPredicatesCapability)
+        capabilityCache.confirm(Self.bodyPredicatesCapability)
     }
 
     static func sessionQuery(claims: [String: String], includeUnattributed: Bool, since: Double?) -> MoqRequestQuery {
@@ -174,9 +217,12 @@ extension MoqClient {
             includeUnattributed: includeUnattributed ? true : nil)
     }
 
-    /// Asks the server to evaluate `query` over this client's request history.
+    /// Asks the server to evaluate `query` over this client's request history. A query with body
+    /// expectations first checks, once, that the server supports them.
     public func query(_ query: MoqRequestQuery) throws -> MoqRequestQueryResult {
-        try Self.decode(MoqRequestQueryResult.self, from: send("POST", url: requestQueryURL, json: Self.json(query)))
+        if !(query.body ?? []).isEmpty { try requireBodyPredicates() }
+        return try Self.decode(
+            MoqRequestQueryResult.self, from: send("POST", url: requestQueryURL, json: Self.json(query)))
     }
 
     /// The server's current time, to pass as `since` so a check only sees later requests.
@@ -200,8 +246,8 @@ extension MoqClient {
     }
 
     /// Asserts that `endpoint` (e.g. `GET /v1/me`) was called `times` times (at least once when
-    /// `nil`) with every header, query and claim expectation holding, and returns those calls oldest
-    /// first. Without `endpoint` it counts requests to any path, so `assertRequest(timeout: 5)` checks
+    /// `nil`) with every header, query, body and claim expectation holding, and returns those calls
+    /// oldest first. Without `endpoint` it counts requests to any path, so `assertRequest(timeout: 5)` checks
     /// that the app reached this session at all. `timeout` waits for calls the app hasn't made yet.
     ///
     /// ```swift
@@ -209,16 +255,18 @@ extension MoqClient {
     ///     endpoint: "GET /v1/me", times: 2, headers: [.scheme("Authorization", "Bearer")], claims: ["sub": uid])
     /// XCTAssertLessThan(Int(calls[0].claims["iat"] ?? "") ?? 0, Int(calls[1].claims["iat"] ?? "") ?? 0)
     /// try client.assertRequest(endpoint: "GET /v1/items", query: [.equals("status", "done")])
+    /// try client.assertRequest(endpoint: "POST /v1/events", times: 1, body: [.equals("$.type", "purchase")])
     /// ```
     @discardableResult
     public func assertRequest(
         endpoint: String? = nil, times: Int? = nil, headers: [MoqHeaderExpectation] = [],
-        query: [MoqQueryExpectation] = [], claims: [String: String] = [:], since: Double? = nil,
-        timeout: TimeInterval = 0
+        query: [MoqQueryExpectation] = [], body: [MoqBodyExpectation] = [], claims: [String: String] = [:],
+        since: Double? = nil, timeout: TimeInterval = 0
     ) throws -> [MoqRequestRecord] {
         try assertQuery(
             Self.assertionQuery(
-                endpoint: endpoint, times: times, headers: headers, query: query, claims: claims, since: since),
+                endpoint: endpoint, times: times, headers: headers, query: query, body: body, claims: claims,
+                since: since),
             timeout: timeout
         ).matched
     }
@@ -267,7 +315,11 @@ struct MoqVariantSelection: Encodable {
 
 extension MoqAsyncClient {
     public func query(_ query: MoqRequestQuery) async throws -> MoqRequestQueryResult {
-        try MoqClient.decode(
+        if !(query.body ?? []).isEmpty, !client.capabilityCache.isConfirmed(MoqClient.bodyPredicatesCapability) {
+            try await requireCapabilities(MoqClient.bodyPredicatesCapability)
+            client.capabilityCache.confirm(MoqClient.bodyPredicatesCapability)
+        }
+        return try MoqClient.decode(
             MoqRequestQueryResult.self,
             from: await client.sendAsync("POST", url: client.requestQueryURL, json: MoqClient.json(query)))
     }
@@ -293,12 +345,13 @@ extension MoqAsyncClient {
     @discardableResult
     public func assertRequest(
         endpoint: String? = nil, times: Int? = nil, headers: [MoqHeaderExpectation] = [],
-        query: [MoqQueryExpectation] = [], claims: [String: String] = [:], since: Double? = nil,
-        timeout: TimeInterval = 0
+        query: [MoqQueryExpectation] = [], body: [MoqBodyExpectation] = [], claims: [String: String] = [:],
+        since: Double? = nil, timeout: TimeInterval = 0
     ) async throws -> [MoqRequestRecord] {
         try await assertQuery(
             MoqClient.assertionQuery(
-                endpoint: endpoint, times: times, headers: headers, query: query, claims: claims, since: since),
+                endpoint: endpoint, times: times, headers: headers, query: query, body: body, claims: claims,
+                since: since),
             timeout: timeout
         ).matched
     }

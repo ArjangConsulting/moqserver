@@ -20,16 +20,28 @@ public final class MoqClient: Sendable {
     private let session: URLSession
     private let timeout: TimeInterval
     public let sessionID: String?
+    /// Capabilities already confirmed, shared with the session clients made from this one.
+    let capabilityCache: MoqCapabilityCache
 
-    public init(
+    public convenience init(
         baseURL: URL, auth: Auth? = nil, session: URLSession = .shared, timeout: TimeInterval = 10,
         sessionID: String? = nil
+    ) {
+        self.init(
+            baseURL: baseURL, auth: auth, session: session, timeout: timeout, sessionID: sessionID,
+            capabilityCache: MoqCapabilityCache())
+    }
+
+    init(
+        baseURL: URL, auth: Auth?, session: URLSession, timeout: TimeInterval, sessionID: String?,
+        capabilityCache: MoqCapabilityCache
     ) {
         self.baseURL = baseURL
         self.sessionID = sessionID
         self.auth = auth
         self.session = session
         self.timeout = max(0.001, timeout)
+        self.capabilityCache = capabilityCache
     }
 
     public func createSession() throws -> MoqClient {
@@ -40,7 +52,9 @@ public final class MoqClient: Sendable {
     }
 
     func scoped(to sessionID: String) -> MoqClient {
-        MoqClient(baseURL: baseURL, auth: auth, session: session, timeout: timeout, sessionID: sessionID)
+        MoqClient(
+            baseURL: baseURL, auth: auth, session: session, timeout: timeout, sessionID: sessionID,
+            capabilityCache: capabilityCache)
     }
 
     public func closeSession() throws {

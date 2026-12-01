@@ -104,6 +104,92 @@ final class MoqClientAssertionsTests: XCTestCase {
         XCTAssertEqual(calls.count, 2)
     }
 
+    private static let bodyCapable = Data(
+        #"{"version":null,"commit":null,"capabilities":["request-body-predicates"]}"#.utf8)
+
+    func testBodyExpectationsEncodeEveryOperatorWithWireNames() throws {
+        let expectations: [MoqBodyExpectation] = [
+            .equals("$.type", "purchase"), .equals("$.gone", nil), .oneOf("$.c", ["EUR", 2]),
+            .contains("$.s", "a").ignoringCase(), .startsWith("$.s", "b"), .endsWith("$.s", "c"),
+            .matchesRegex("$.s", "^d"), .greaterThan("$.n", 1).and(.lessThan("$.n", 10)), .atLeast("$.n", 1.5),
+            .atMost("$.d", "2026-12-01"), .type("$.n", .integer), .length("$.l", 3),
+            .fingerprint("$.password", of: "secret"), .present("$.p"), .absent("$.coupon"),
+            .greaterThan("$.items[*].qty", 0).all(), .equals("$.items[*].sku", "A1").none(),
+            .equals("$.obj", ["a": [1, true]]),
+        ]
+        let data = try JSONEncoder().encode(expectations)
+        let wire = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        XCTAssertEqual(wire[0] as NSDictionary, ["path": "$.type", "equals": "purchase"])
+        XCTAssertTrue(wire[1]["equals"] is NSNull, "nil must encode as JSON null: \(wire[1])")
+        XCTAssertEqual(wire[2]["in"] as? NSArray, ["EUR", 2])
+        XCTAssertEqual(wire[3] as NSDictionary, ["path": "$.s", "contains": "a", "ignoreCase": true])
+        XCTAssertEqual(wire[4]["startsWith"] as? String, "b")
+        XCTAssertEqual(wire[5]["endsWith"] as? String, "c")
+        XCTAssertEqual(wire[6]["matchesRegex"] as? String, "^d")
+        XCTAssertEqual(wire[7] as NSDictionary, ["path": "$.n", "gt": 1, "lt": 10])
+        XCTAssertEqual(wire[8]["gte"] as? Double, 1.5)
+        XCTAssertEqual(wire[9]["lte"] as? String, "2026-12-01")
+        XCTAssertEqual(wire[10]["type"] as? String, "integer")
+        XCTAssertEqual(wire[11]["length"] as? Int, 3)
+        XCTAssertEqual(wire[12] as NSDictionary, ["path": "$.password", "fingerprintOf": "secret"])
+        XCTAssertEqual(wire[13]["present"] as? Bool, true)
+        XCTAssertEqual(wire[14]["present"] as? Bool, false)
+        XCTAssertEqual(wire[15]["quantifier"] as? String, "all")
+        XCTAssertEqual(wire[16]["quantifier"] as? String, "none")
+        XCTAssertEqual(wire[17]["equals"] as? NSDictionary, ["a": [1, true]])
+    }
+
+    func testBodyExpectationsCheckTheCapabilityOncePerClient() throws {
+        QueryStub.responses = [Self.bodyCapable, QueryStub.passing, QueryStub.passing]
+        let moq = client()
+        try moq.assertRequest(endpoint: "GET /v1/me", times: 2, body: [.equals("$.type", "purchase")])
+        try moq.scoped(to: "s2").assertRequest(endpoint: "GET /v1/me", body: [.present("$.id")])
+        XCTAssertEqual(QueryStub.paths, ["/_admin/version", "/_admin/requests/query", "/_admin/requests/query"])
+        let body = try XCTUnwrap(QueryStub.bodies.first?["body"] as? [[String: Any]])
+        XCTAssertEqual(body.first as NSDictionary?, ["path": "$.type", "equals": "purchase"])
+    }
+
+    func testBodyExpectationsFailOnAServerWithoutThem() {
+        QueryStub.responses = [Data(#"{"version":"1.0.0","commit":"abc","capabilities":["request-query"]}"#.utf8)]
+        XCTAssertThrowsError(try client().assertRequest(body: [.present("$.id")])) { error in
+            XCTAssertEqual((error as? MoqMissingCapabilitiesError)?.missing, ["request-body-predicates"])
+        }
+        XCTAssertEqual(QueryStub.paths, ["/_admin/version"])
+    }
+
+    func testQueriesWithoutBodyExpectationsSkipTheCapabilityCheck() throws {
+        QueryStub.responses = [QueryStub.passing]
+        try client().assertRequest(endpoint: "GET /v1/me")
+        XCTAssertEqual(QueryStub.paths, ["/_admin/requests/query"])
+        XCTAssertNil(QueryStub.bodies.first?["body"])
+    }
+
+    func testAsyncBodyExpectationsCheckTheCapability() async throws {
+        QueryStub.responses = [Self.bodyCapable, QueryStub.passing]
+        let calls = try await client().asyncClient.assertRequest(
+            endpoint: "GET /v1/me", times: 2, body: [.equals("$.type", "purchase")])
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(QueryStub.paths, ["/_admin/version", "/_admin/requests/query"])
+    }
+
+    func testResultDecodesUndecidedAndCapturedBodies() throws {
+        let json = """
+            {"ok":false,"count":0,"expected":0,"matched":[],"nearMisses":[],"unattributed":[],"message":"m",
+             "undecided":[{"reason":"body truncated: 4 of 9 bytes captured",
+               "request":{"id":"1","timestamp":1,"method":"POST","path":"/e","status":200,"reason":"r",
+                 "requestBody":{"value":"{\\"a\\"","encoding":"utf8","size":9,"truncated":true,
+                   "contentType":"application/json",
+                   "redactions":[{"path":"$['password']","fingerprint":"aaaaaaaaaaaaaaaa"}]}}}]}
+            """
+        let result = try JSONDecoder().decode(MoqRequestQueryResult.self, from: Data(json.utf8))
+        XCTAssertEqual(result.undecided.first?.reason, "body truncated: 4 of 9 bytes captured")
+        let body = try XCTUnwrap(result.undecided.first?.request.requestBody)
+        XCTAssertEqual(body.contentType, "application/json")
+        XCTAssertEqual(body.redactions, [MoqBodyRedaction(path: "$['password']", fingerprint: "aaaaaaaaaaaaaaaa")])
+        let older = try JSONDecoder().decode(MoqRequestQueryResult.self, from: QueryStub.passing)
+        XCTAssertEqual(older.undecided, [])
+    }
+
     func testRecordDecodesHeadersAndRejection() throws {
         QueryStub.responses = [QueryStub.failing]
         let rejected = try client().rejectedRequests()

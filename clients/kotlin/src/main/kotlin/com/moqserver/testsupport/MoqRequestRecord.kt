@@ -93,6 +93,16 @@ public data class MoqRequestRejection(
     val message: String,
 )
 
+/** A credential the server redacted in a captured body, with the fingerprint of what was sent. */
+@Serializable
+public data class MoqBodyRedaction(
+    /** For a JSON body, the RFC 9535 normalized path, e.g. `$['user']['password']`. */
+    val path: String? = null,
+    /** For a body that is not JSON, the field name; `null` for a JWT found by its shape. */
+    val name: String? = null,
+    val fingerprint: String,
+)
+
 /** A request body recorded by `serve --capture-request-bodies <bytes>`. */
 @Serializable
 public data class MoqCapturedBody(
@@ -100,11 +110,22 @@ public data class MoqCapturedBody(
     val value: String,
     /** `"utf8"` or `"base64"`. */
     val encoding: String,
-    /** Full body size in bytes, before truncation. */
+    /** Full body size in bytes as sent, before redaction and truncation. */
     val size: Int,
     val truncated: Boolean,
+    /** The request's media type, lowercased and without parameters, e.g. `application/json`. */
+    val contentType: String? = null,
+    /** Credentials the server replaced with `[redacted]` before storing the body; `null` when none. */
+    val redactions: List<MoqBodyRedaction>? = null,
+    /** The size of the redacted text, when redaction changed the body; truncation applies to it. */
+    val redactedSize: Int? = null,
+    /** Why the server did not store the body at all; [value] is then empty. */
+    val withheld: String? = null,
 ) {
-    /** The body parsed as a JSON object, when it is complete UTF-8 JSON. */
+    /**
+     * The body parsed as a JSON object, when it is complete UTF-8 JSON. Prefer body expectations
+     * ([MoqBodyExpectation]), which the server evaluates.
+     */
     public fun jsonObject(): JsonObject? {
         if (encoding != "utf8" || truncated) return null
         return runCatching { Json.parseToJsonElement(value).jsonObject }.getOrNull()
