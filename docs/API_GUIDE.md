@@ -39,7 +39,7 @@ Supported `serve` flags:
 | `--config` | No | — | Path to a YAML or JSON server config file |
 | `--log-level` | No | `info` | `trace`, `debug`, `info`, `notice`, `warning`, `error`, or `critical` |
 | `--require-session` | No | off | Reject mock requests without `X-Mock-Session` (`428`); see [runtime workflows](RUNTIME_WORKFLOWS.md#parallel-tests) |
-| `--capture-request-bodies` | No | `0` | Record up to N bytes of each mock request body in request history |
+| `--capture-request-bodies` | No | `0` | Record up to N bytes of each mock request body in request history, credentials redacted, so request queries can check it with `body` conditions ([body conditions](ADMIN_API.md#body-conditions)) |
 | `--redact-header` | No | — | Treat this request header as a credential in history and validation messages, on top of the built-in list and the bundle's `redact:` ([credential names](RUNTIME_WORKFLOWS.md#credential-names)). Repeatable |
 | `--redact-query-parameter` | No | — | Treat this query parameter as a credential. Repeatable |
 | `--no-redact-header` | No | — | Keep this built-in credential header visible; `Authorization`, `Proxy-Authorization`, `Cookie` and `Set-Cookie` are refused. Repeatable |

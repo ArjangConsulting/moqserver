@@ -554,6 +554,10 @@ A `BodyPredicate` is a JSONPath that selects nodes in the JSON request body, plu
 selected nodes must satisfy. Every condition in `body` must hold for the row (AND), as with
 `headers` and `query`.
 
+A server older than this feature ignores `body` and counts every row, so an "at least one" check
+would pass on any request. Scripts should check that `GET /_admin/version` lists
+`request-body-predicates` first; the Swift and Kotlin clients do this automatically.
+
 ```json
 {
   "endpoint": "POST /v1/orders",
@@ -588,7 +592,7 @@ Function extensions (`length()`, `match()`, ...) are refused with `400`. A filte
 
 | Operator | Operand | Holds for a node when |
 |---|---|---|
-| `present` | boolean | `true`: the path selects something (a `null` member counts). `false`: it selects nothing; combines with no other operator |
+| `present` | boolean | `true`: the path selects something (a `null` member counts). `false`: it selects nothing; combines with no other operator or `quantifier` (`400`) |
 | `equals` | any JSON value | the node deep-equals it; `1` equals `1.0`, objects compare without regard to member order |
 | `in` | non-empty array | the node equals one of the values |
 | `contains`, `startsWith`, `endsWith` | string | the node is a string that contains, starts or ends with it |
@@ -597,7 +601,7 @@ Function extensions (`length()`, `match()`, ...) are refused with `400`. A filte
 | `type` | `string`, `number`, `integer`, `boolean`, `null`, `object`, `array` | the node has that type; `integer` is a number with no fractional part, so `1.0` qualifies |
 | `length` | integer | a string with that many Unicode scalars, an array with that many elements, or an object with that many members |
 | `fingerprintOf` | string | the node's fingerprint (first 16 hex of SHA-256, as for headers) equals the operand's; the way to compare a credential |
-| `ignoreCase` | boolean | modifier for `equals`, `in`, `contains`, `startsWith`, `endsWith`, `matchesRegex` |
+| `ignoreCase` | boolean | modifier for `equals`, `in`, `contains`, `startsWith`, `endsWith`, `matchesRegex`; refused (`400`) without one of them |
 | `quantifier` | `any` (default), `all`, `none` | how many selected nodes must satisfy the other operators: at least one; all, and at least one is selected; none (true when nothing is selected) |
 
 Comparisons never convert between types: `"5"` is not `5`, and `true` is not `"true"`. Numbers
@@ -641,7 +645,8 @@ take more than a second in total, make the query a `400`.
   form-urlencoded and multipart bodies, credential fields; in other text, `"name": value` pairs under
   a credential name and every JWT. Binary bodies are stored as sent.
 - `redactions` lists each replaced value as `{path, fingerprint}` (JSON, an RFC 9535 normalized path
-  such as `$['user']['password']`) or `{name, fingerprint}`; `redactedSize` is the size of the
+  such as `$['user']['password']`), `{name, fingerprint}` (a field of a body that is not JSON) or
+  `{fingerprint}` alone (a JWT found by its shape); `redactedSize` is the size of the
   redacted text when redaction changed the body. A body with nothing to redact is stored byte for byte.
 - `withheld` says why a body was not stored at all: JSON this server cannot read, which therefore
   cannot be redacted by name, or more than 256 credentials.

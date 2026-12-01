@@ -47,6 +47,22 @@ dependency of your test target instead of hand-rolling these HTTP calls — `Moq
 the likely cause (wrong port, server not started, no such endpoint) rather than raw HTTP failures.
 See `moqserver-scenario-design` for when to reach for this versus `call_count`.
 
+To assert what the app sent, prefer a request query the server evaluates over reading history
+yourself. To check a request body, start the server with `serve --capture-request-bodies 65536` (any
+limit above the largest body you check) and add `body` conditions. For example, two kinds of call
+share `POST /v1/events` and only purchases should be counted:
+
+```sh
+curl -s -X POST http://127.0.0.1:8080/_admin/requests/query -H "X-Mock-Session: $SESSION" \
+  -d '{"endpoint":"POST /v1/events","times":1,"body":[{"path":"$.type","equals":"purchase"}]}'
+```
+
+A server older than body conditions ignores `body` and counts every row, so check that
+`GET /_admin/version` lists `request-body-predicates` before relying on it (the Swift and Kotlin
+clients do). Credentials in bodies are stored redacted: compare them with `fingerprintOf`, never
+`equals`.
+`docs/ADMIN_API.md` ("Body conditions") lists the operators.
+
 ## Authoring from a script or CI
 
 `moqserver` itself only `serve`s and `validate`s — it has no authoring subcommands, by design (see

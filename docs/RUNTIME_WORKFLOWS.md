@@ -8,7 +8,9 @@ refused shows its rejection (kind, code and message), and one no endpoint serves
 unmatched. With `serve --capture-request-headers`, each row also lists the captured headers (only
 scheme, fingerprint and cookie names for credentials) and any `jwt-claims` claims. With
 `serve --capture-request-query`, it also lists the query parameters (only a fingerprint for
-credential ones). History holds at most 500 requests per state store. Bodies, headers and query
+credential ones). With `serve --capture-request-bodies`, it shows a body summary (content type, size,
+truncation, redactions) and, behind **Show body**, the body's JSON nodes, each with **Copy path** for
+the JSONPath to use in a body condition. History holds at most 500 requests per state store. Bodies, headers and query
 parameters are recorded only with the capture flags; paths may still contain user identifiers. Clear history when it is no
 longer needed.
 
@@ -136,7 +138,12 @@ A query parameter is a credential when it is built in (`access_token`, `refresh_
 `serve --redact-query-parameter <name>`.
 
 Any other header or parameter whose value contains a JWT is hidden too, so a token sent under a name
-nobody listed is not stored. Your API's own credential names are yours to list:
+nobody listed is not stored.
+
+Captured request bodies use the query parameter list for member and field names: OAuth sends the
+same names in a JSON or form body as in a query string. Every string or number below such a member
+is replaced, as is any JWT under a name that is not exempt; exempting a name under `redact.except`
+keeps its values and lets body conditions compare them. Your API's own credential names are yours to list:
 
 ```yaml
 # project.yml
@@ -158,9 +165,14 @@ header capture. Its `trace_claims` records string, number and boolean claims as 
 object claims are skipped.
 
 To assert what the app sent in a body, start the server with `serve --capture-request-bodies <bytes>`. Each
-history row then carries `requestBody`: `{value, encoding: "utf8"|"base64", size, truncated}`, cut to
-at most that many bytes. It's off by default, because bodies can contain credentials or personal
-data. From Swift, use `MoqRequestRecord.requestBody?.jsonObject`. Session IDs select test state, not an authentication boundary. Admin
+history row then carries `requestBody` (`{value, encoding: "utf8"|"base64", size, truncated, contentType}`),
+cut to at most that many bytes, with credentials replaced by `[redacted]` before it is stored (see
+[body capture](ADMIN_API.md#body-capture)). Check it with `body` conditions in a request query, which
+the server evaluates: a JSONPath such as `$.type` or `$.items[*].qty` with operators such as `equals`,
+`in`, `gt` or `matchesRegex` ([body conditions](ADMIN_API.md#body-conditions)). Both clients take
+them as `assertRequest(..., body:)`. Capture is off by default, because bodies can contain personal
+data. A body larger than the limit is truncated, and a query with `times` then fails rather than
+guess, so set the limit above the largest body the checks need. Session IDs select test state, not an authentication boundary. Admin
 credentials remain required when configured. If the app cannot attach a session header, use a
 separate server process/port for each parallel suite.
 
