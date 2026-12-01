@@ -110,7 +110,7 @@ struct JSONPathComplianceTests {
 }
 
 struct JSONPathParserTests {
-    private func error(_ text: String) -> JSONPathError? {
+    private func parseError(_ text: String) -> JSONPathError? {
         do {
             _ = try JSONPath(text)
             return nil
@@ -132,7 +132,7 @@ struct JSONPathParserTests {
             ("$[?1]", "a literal on its own is not a test; compare it with a query", 4),
         ])
     func malformed(path: String, message: String, column: Int) throws {
-        let error = try #require(error(path))
+        let error = try #require(parseError(path))
         #expect(error.kind == .invalid)
         #expect(error.message == message)
         #expect(error.column == column)
@@ -140,7 +140,7 @@ struct JSONPathParserTests {
 
     @Test("Function extensions are refused as unsupported, not as invalid")
     func functionsUnsupported() throws {
-        let error = try #require(error("$.items[?length(@.tags) > 1]"))
+        let error = try #require(parseError("$.items[?length(@.tags) > 1]"))
         #expect(error.kind == .unsupported)
         #expect(error.message == "function extensions are not supported: length()")
         #expect(error.column == 10)
@@ -151,8 +151,8 @@ struct JSONPathParserTests {
         func path(_ parentheses: Int) -> String {
             "$[?" + String(repeating: "(", count: parentheses) + "@" + String(repeating: ")", count: parentheses) + "]"
         }
-        #expect(error(path(63)) == nil)
-        let refused = try #require(error(path(64)))
+        #expect(parseError(path(63)) == nil)
+        let refused = try #require(parseError(path(64)))
         #expect(refused.message == "nested more than 64 levels deep")
     }
 
