@@ -13,12 +13,14 @@ public struct AdminHandler: Sendable {
     let captureRequestHeaders: Bool
     /// Whether history rows carry `requestQuery`, so query predicates can be answered.
     let captureRequestQuery: Bool
+    /// Whether history rows carry `requestBody`, so body predicates can be answered.
+    let captureRequestBodies: Bool
     /// Which header and query parameter names are credentials.
     let credentialNames: RuntimeCredentialNames
 
     public init(
         store: any MockStoring, config: ServerConfig? = nil, reloader: MockReloader? = nil,
-        captureRequestHeaders: Bool = false, captureRequestQuery: Bool = false,
+        captureRequestHeaders: Bool = false, captureRequestQuery: Bool = false, captureRequestBodies: Bool = false,
         credentialNames: RuntimeCredentialNames = RuntimeCredentialNames()
     ) {
         self.store = store
@@ -26,6 +28,7 @@ public struct AdminHandler: Sendable {
         self.reloader = reloader
         self.captureRequestHeaders = captureRequestHeaders
         self.captureRequestQuery = captureRequestQuery
+        self.captureRequestBodies = captureRequestBodies
         self.credentialNames = credentialNames
     }
 

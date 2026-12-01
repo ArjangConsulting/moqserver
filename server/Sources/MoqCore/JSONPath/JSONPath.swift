@@ -22,7 +22,8 @@ public struct JSONPath: Sendable, Equatable, CustomStringConvertible {
     /// The nodes the query selects from `document`, in the order RFC 9535 defines.
     ///
     /// - Throws: ``JSONPathEvaluationError`` when evaluation needs more work than
-    ///   `options.maximumWork`, or when a filter compares a value `options.holdsRedactedValue` flags.
+    ///   `options.maximumWork` or deeper recursion than ``JSONPathEvaluationOptions/maximumRecursion``,
+    ///   or when a filter comparison could depend on a redacted value.
     public func select(
         in document: JSONValue, options: JSONPathEvaluationOptions = JSONPathEvaluationOptions()
     ) throws -> [JSONPathNode] {
@@ -37,13 +38,27 @@ public struct JSONPath: Sendable, Equatable, CustomStringConvertible {
     /// Calls `body` with each node the query selects from `document`, in order, until it returns
     /// `false`. Nothing is selected ahead of `body`, so stopping early saves the rest of the work.
     ///
+    /// - Returns: the units of work spent, out of `options.maximumWork`.
     /// - Throws: ``JSONPathEvaluationError``, as ``select(in:options:)`` does.
+    @discardableResult
     public func forEachNode(
         in document: JSONValue, options: JSONPathEvaluationOptions = JSONPathEvaluationOptions(),
         _ body: (JSONPathNode) -> Bool
-    ) throws {
+    ) throws -> Int {
         let evaluator = JSONPathEvaluator(root: document, options: options)
         _ = try evaluator.visit(segments[...], from: evaluator.rootNode) { body($0) }
+        return evaluator.workSpent
+    }
+
+    /// The member names the query's last segment names literally, e.g. `["password"]` for
+    /// `$.user.password` and `["a", "b"]` for `$.x['a','b']`: the members whose values the query
+    /// selects, as opposed to members it goes through.
+    public var lastSegmentMemberNames: [String] {
+        guard let last = segments.last else { return [] }
+        return last.selectors.compactMap { selector -> String? in
+            if case .name(let name) = selector { return name }
+            return nil
+        }
     }
 
     /// The member names the query's segments name literally, in order, e.g. `["user", "password"]`
@@ -58,7 +73,8 @@ public struct JSONPath: Sendable, Equatable, CustomStringConvertible {
     }
 
     /// The member names named in any query a filter compares with `==`, `<` and the like, at any
-    /// nesting, e.g. `["password"]` for `$[?@.password == 'x']`. Names only tested for existence
+    /// nesting, e.g. `["password"]` for `$[?@.password == 'x']`, and the names that lead to a filter
+    /// that compares, e.g. `["token"]` for `$[?@.token[?@ == 'x']]`. Names only tested for existence
     /// (`$[?@.password]`) are not included, since an existence test reads no value.
     public var comparedMemberNames: [String] {
         var names: [String] = []
@@ -73,23 +89,39 @@ public struct JSONPath: Sendable, Equatable, CustomStringConvertible {
 }
 
 /// Limits and redaction rules for one evaluation of a ``JSONPath``.
-public struct JSONPathEvaluationOptions {
-    /// Enough for a descendant query over a body of about a megabyte.
-    public static let defaultMaximumWork = 1_000_000
+public struct JSONPathEvaluationOptions: Sendable {
+    /// Enough for a descendant query over a body of several megabytes, and about a tenth of a
+    /// second of work.
+    public static let defaultMaximumWork = 4_000_000
 
-    /// Units of work evaluation may spend: one per node visited, selected or compared, and more
-    /// for lookups in large objects. Evaluation throws once it is spent, so a hostile query or body
-    /// cannot take unbounded time or memory.
+    /// How deeply evaluation may recurse: one level per path segment that selects something, per
+    /// document level a descendant segment walks, and per filter query it starts. Keeps a hostile
+    /// path from exhausting a 512 KB thread stack.
+    public static let maximumRecursion = 96
+
+    /// Units of work evaluation may spend: one per node visited or selected and per filter term
+    /// evaluated, more for lookups in large objects and comparisons of long strings and numbers.
+    /// Evaluation throws once it is spent, so a hostile query or body cannot take unbounded time.
     public var maximumWork: Int
-    /// Whether a node is, or contains, a value that was redacted. A filter that compares such a node
-    /// with `==`, `<` or the like throws ``JSONPathEvaluationError/Kind/redactedValueCompared``:
-    /// the comparison would be against the placeholder, not what was sent. Existence tests and
-    /// selecting the node are unaffected.
-    public var holdsRedactedValue: ((JSONPathNode) -> Bool)?
+    /// Whether a node's value was replaced by a redaction placeholder.
+    public var isRedacted: (@Sendable (JSONPathNode) -> Bool)?
+    /// Whether a redacted node is somewhere below a node.
+    public var containsRedacted: (@Sendable (JSONPathNode) -> Bool)?
 
-    public init(maximumWork: Int = defaultMaximumWork, holdsRedactedValue: ((JSONPathNode) -> Bool)? = nil) {
+    /// A filter whose comparison could depend on a redacted value throws
+    /// ``JSONPathEvaluationError/Kind/redactedValueCompared`` instead of comparing the placeholder:
+    /// when an operand is a redacted node, or contains one and the other operand is an array or
+    /// object. Selecting a redacted node and testing that it exists are unaffected.
+    ///
+    /// Redaction must replace scalar values only, keeping every object and array: then a query that
+    /// stops at a placeholder would have stopped at the original value too, and its answer is right.
+    public init(
+        maximumWork: Int = defaultMaximumWork, isRedacted: (@Sendable (JSONPathNode) -> Bool)? = nil,
+        containsRedacted: (@Sendable (JSONPathNode) -> Bool)? = nil
+    ) {
         self.maximumWork = maximumWork
-        self.holdsRedactedValue = holdsRedactedValue
+        self.isRedacted = isRedacted
+        self.containsRedacted = containsRedacted
     }
 }
 
@@ -98,7 +130,9 @@ public struct JSONPathEvaluationError: Error, Equatable, CustomStringConvertible
     public enum Kind: Sendable, Equatable {
         /// The query needed more work than ``JSONPathEvaluationOptions/maximumWork``.
         case workLimitExceeded
-        /// A filter compared a node ``JSONPathEvaluationOptions/holdsRedactedValue`` flags.
+        /// The query needed deeper recursion than ``JSONPathEvaluationOptions/maximumRecursion``.
+        case recursionLimitExceeded
+        /// A filter comparison could depend on a redacted value.
         case redactedValueCompared
     }
 
@@ -109,8 +143,9 @@ public struct JSONPathEvaluationError: Error, Equatable, CustomStringConvertible
     public var description: String {
         switch kind {
         case .workLimitExceeded: return "the path needs more work than the evaluation limit allows"
+        case .recursionLimitExceeded: return "the path nests deeper than the evaluation limit allows"
         case .redactedValueCompared:
-            return "a filter compares \(path ?? "a node") holding a redacted value"
+            return "a filter compares \(path ?? "a node"), which holds a redacted value"
         }
     }
 }
@@ -165,6 +200,9 @@ public struct JSONPathNode: Sendable {
     func child(_ value: JSONValue, _ step: Step) -> JSONPathNode {
         JSONPathNode(value: value, tail: JSONPathLocation(parent: tail, step: step))
     }
+
+    /// The last step to this node; `nil` for the root.
+    public var lastStep: Step? { tail?.step }
 
     /// The steps from the root to this node.
     public var location: [Step] {
@@ -271,10 +309,21 @@ struct JSONPathSegment: Sendable, Equatable {
     let descendant: Bool
     let selectors: [JSONPathSelector]
 
+    /// Collects the names compared in filters, and the names that lead to a filter that compares,
+    /// since such a filter compares the children of the member those names reach.
     static func collectComparedNames(in segments: [JSONPathSegment], into names: inout [String]) {
+        var leading: [String] = []
         for segment in segments {
-            for case .filter(let expression) in segment.selectors {
-                expression.collectComparedNames(into: &names)
+            for selector in segment.selectors {
+                switch selector {
+                case .name(let name):
+                    leading.append(name)
+                case .filter(let expression):
+                    if expression.containsComparison { names += leading }
+                    expression.collectComparedNames(into: &names)
+                default:
+                    break
+                }
             }
         }
     }
@@ -295,6 +344,21 @@ indirect enum JSONPathLogical: Sendable, Equatable {
     /// An existence test: the query selects at least one node.
     case exists(JSONPathFilterQuery)
     case comparison(JSONPathComparable, JSONPathComparisonOperator, JSONPathComparable)
+
+    var containsComparison: Bool {
+        switch self {
+        case .or(let operands), .and(let operands): return operands.contains { $0.containsComparison }
+        case .not(let operand): return operand.containsComparison
+        case .exists(let query):
+            return query.segments.contains { segment in
+                segment.selectors.contains { selector in
+                    if case .filter(let expression) = selector { return expression.containsComparison }
+                    return false
+                }
+            }
+        case .comparison: return true
+        }
+    }
 
     func collectComparedNames(into names: inout [String]) {
         switch self {
@@ -833,17 +897,24 @@ final class JSONPathEvaluator {
     }
 
     let rootNode: JSONPathNode
-    private let holdsRedactedValue: ((JSONPathNode) -> Bool)?
+    private let isRedacted: ((JSONPathNode) -> Bool)?
+    private let containsRedacted: ((JSONPathNode) -> Bool)?
+    private let maximumWork: Int
     private var remainingWork: Int
+    private var depth = 0
     /// Results of `$...` filter queries, which do not depend on the current node.
     private var cachedExistence: [Int: Bool] = [:]
     private var cachedOperands: [Int: CachedOperand] = [:]
 
     init(root: JSONValue, options: JSONPathEvaluationOptions) {
         rootNode = JSONPathNode(value: root, tail: nil)
-        holdsRedactedValue = options.holdsRedactedValue
+        isRedacted = options.isRedacted
+        containsRedacted = options.containsRedacted
+        maximumWork = options.maximumWork
         remainingWork = options.maximumWork
     }
+
+    var workSpent: Int { maximumWork - remainingWork }
 
     private func spend(_ amount: Int = 1) throws {
         remainingWork -= amount
@@ -852,41 +923,55 @@ final class JSONPathEvaluator {
         }
     }
 
+    /// Runs `body` one recursion level deeper, refusing to go past the limit.
+    private func nested<T>(_ body: () throws -> T) throws -> T {
+        depth += 1
+        defer { depth -= 1 }
+        guard depth <= JSONPathEvaluationOptions.maximumRecursion else {
+            throw JSONPathEvaluationError(kind: .recursionLimitExceeded, path: nil)
+        }
+        return try body()
+    }
+
     /// Hands every node `segments` select from `node` to `sink`. `false` when `sink` asked to stop.
     func visit(
         _ segments: ArraySlice<JSONPathSegment>, from node: JSONPathNode, _ sink: (JSONPathNode) throws -> Bool
     ) throws -> Bool {
         guard let segment = segments.first else { return try sink(node) }
         let rest = segments.dropFirst()
-        if segment.descendant {
-            return try visitDescendants(of: node) { descendant in
-                try self.select(segment.selectors, from: descendant) { child in
-                    try self.visit(rest, from: child, sink)
+        return try nested {
+            if segment.descendant {
+                return try visitDescendants(of: node) { descendant in
+                    try self.select(segment.selectors, from: descendant) { child in
+                        try self.visit(rest, from: child, sink)
+                    }
                 }
             }
+            return try select(segment.selectors, from: node) { child in try self.visit(rest, from: child, sink) }
         }
-        return try select(segment.selectors, from: node) { child in try self.visit(rest, from: child, sink) }
     }
 
     /// The node and everything below it, parents before children, in document order.
     private func visitDescendants(of node: JSONPathNode, _ body: (JSONPathNode) throws -> Bool) throws -> Bool {
         try spend()
         guard try body(node) else { return false }
-        switch node.value {
-        case .array(let elements):
-            for (index, element) in elements.enumerated() {
-                guard try visitDescendants(of: node.child(element, .index(index)), body) else { return false }
-            }
-        case .object(let object):
-            for member in object.members {
-                guard try visitDescendants(of: node.child(member.value, .member(member.name)), body) else {
-                    return false
+        return try nested {
+            switch node.value {
+            case .array(let elements):
+                for (index, element) in elements.enumerated() {
+                    guard try visitDescendants(of: node.child(element, .index(index)), body) else { return false }
                 }
+            case .object(let object):
+                for member in object.members {
+                    guard try visitDescendants(of: node.child(member.value, .member(member.name)), body) else {
+                        return false
+                    }
+                }
+            default:
+                break
             }
-        default:
-            break
+            return true
         }
-        return true
     }
 
     private func forEachChild(of node: JSONPathNode, _ body: (JSONPathNode) throws -> Bool) throws -> Bool {
@@ -911,19 +996,18 @@ final class JSONPathEvaluator {
         _ selectors: [JSONPathSelector], from node: JSONPathNode, _ sink: (JSONPathNode) throws -> Bool
     ) throws -> Bool {
         for selector in selectors {
+            try spend()
             switch selector {
             case .name(let name):
                 guard case .object(let object) = node.value else { continue }
-                try spend(1 + object.members.count / 8)
+                try spend(object.members.count / 8)
                 guard let value = object[name] else { continue }
                 guard try sink(node.child(value, .member(name))) else { return false }
             case .wildcard:
                 guard try forEachChild(of: node, sink) else { return false }
             case .index(let index):
-                guard case .array(let elements) = node.value else { continue }
-                let resolved = index >= 0 ? index : elements.count + index
-                guard resolved >= 0, resolved < elements.count else { continue }
-                try spend()
+                guard case .array(let elements) = node.value, let resolved = Self.resolve(index, count: elements.count)
+                else { continue }
                 guard try sink(node.child(elements[resolved], .index(resolved))) else { return false }
             case .slice(let start, let end, let step):
                 guard case .array(let elements) = node.value else { continue }
@@ -943,6 +1027,11 @@ final class JSONPathEvaluator {
             }
         }
         return true
+    }
+
+    private static func resolve(_ index: Int, count: Int) -> Int? {
+        let resolved = index >= 0 ? index : count + index
+        return resolved >= 0 && resolved < count ? resolved : nil
     }
 
     /// RFC 9535 section 2.3.4.2.2. `false` when `body` asked to stop.
@@ -987,8 +1076,10 @@ final class JSONPathEvaluator {
         case .not(let operand):
             return try !holds(operand, current: current)
         case .exists(let query):
+            try spend()
             return try exists(query, current: current)
         case .comparison(let left, let comparison, let right):
+            try spend()
             return try compare(
                 operand(left, current: current), comparison, operand(right, current: current))
         }
@@ -996,52 +1087,80 @@ final class JSONPathEvaluator {
 
     private func exists(_ query: JSONPathFilterQuery, current: JSONPathNode) throws -> Bool {
         if !query.relative, let cached = cachedExistence[query.id] { return cached }
+        let start = query.relative ? current : rootNode
         var found = false
-        _ = try visit(query.segments[...], from: query.relative ? current : rootNode) { _ in
-            found = true
-            return false
+        _ = try nested {
+            try visit(query.segments[...], from: start) { _ in
+                found = true
+                return false
+            }
         }
         if !query.relative { cachedExistence[query.id] = found }
         return found
     }
 
-    /// The value of a comparable, or `nil` for a query that selected nothing.
-    private func operand(_ comparable: JSONPathComparable, current: JSONPathNode) throws -> JSONValue? {
+    /// A comparison operand: a literal, or the node a singular query selected; `nil` for Nothing.
+    private struct Operand {
+        let value: JSONValue
+        let node: JSONPathNode?
+    }
+
+    private func operand(_ comparable: JSONPathComparable, current: JSONPathNode) throws -> Operand? {
         switch comparable {
         case .literal(let value):
-            return value
+            return Operand(value: value, node: nil)
         case .query(let query):
+            let start = query.relative ? current : rootNode
             let selected: JSONPathNode?
             if !query.relative, let cached = cachedOperands[query.id] {
                 if case .node(let node) = cached { selected = node } else { selected = nil }
             } else {
                 var first: JSONPathNode?
-                _ = try visit(query.segments[...], from: query.relative ? current : rootNode) { node in
-                    first = node
-                    return false
+                _ = try nested {
+                    try visit(query.segments[...], from: start) { node in
+                        first = node
+                        return false
+                    }
                 }
                 if !query.relative { cachedOperands[query.id] = first.map(CachedOperand.node) ?? .nothing }
                 selected = first
             }
             guard let selected else { return nil }
-            if let holdsRedactedValue, holdsRedactedValue(selected) {
+            if isRedacted?(selected) == true {
                 throw JSONPathEvaluationError(kind: .redactedValueCompared, path: selected.readablePath)
             }
-            return selected.value
+            return Operand(value: selected.value, node: selected)
         }
     }
 
     /// RFC 9535 section 2.3.5.2.2. `nil` is "Nothing", the result of an empty query.
     private func compare(
-        _ left: JSONValue?, _ comparison: JSONPathComparisonOperator, _ right: JSONValue?
+        _ left: Operand?, _ comparison: JSONPathComparisonOperator, _ right: Operand?
     ) throws -> Bool {
+        if comparison != .less, comparison != .greater {
+            try checkContainers(left, right)
+            try checkContainers(right, left)
+        }
         switch comparison {
-        case .equal: return try equal(left, right)
-        case .notEqual: return try !equal(left, right)
-        case .less: return Self.less(left, right)
-        case .lessOrEqual: return try Self.less(left, right) || equal(left, right)
-        case .greater: return Self.less(right, left)
-        case .greaterOrEqual: return try Self.less(right, left) || equal(left, right)
+        case .equal: return try equal(left?.value, right?.value)
+        case .notEqual: return try !equal(left?.value, right?.value)
+        case .less: return try less(left?.value, right?.value)
+        case .lessOrEqual: return try less(left?.value, right?.value) || equal(left?.value, right?.value)
+        case .greater: return try less(right?.value, left?.value)
+        case .greaterOrEqual: return try less(right?.value, left?.value) || equal(left?.value, right?.value)
+        }
+    }
+
+    /// An operand that contains a redacted node is compared by value only with an array or object;
+    /// against anything else the type alone decides.
+    private func checkContainers(_ operand: Operand?, _ other: Operand?) throws {
+        guard let node = operand?.node, let other else { return }
+        switch other.value {
+        case .array, .object: break
+        default: return
+        }
+        if containsRedacted?(node) == true {
+            throw JSONPathEvaluationError(kind: .redactedValueCompared, path: node.readablePath)
         }
     }
 
@@ -1058,8 +1177,9 @@ final class JSONPathEvaluator {
         }
     }
 
-    private static func less(_ left: JSONValue?, _ right: JSONValue?) -> Bool {
+    private func less(_ left: JSONValue?, _ right: JSONValue?) throws -> Bool {
         guard let left, let right else { return false }
+        try spend(JSONValue.comparisonCost(left, right))
         return JSONValue.order(left, right) == .orderedAscending
     }
 }

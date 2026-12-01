@@ -165,7 +165,10 @@ struct JSONPathParserTests {
         #expect(try JSONPath("$[?@.password == 'x']").comparedMemberNames == ["password"])
         #expect(try JSONPath("$[?@.token.value >= 'h']").comparedMemberNames == ["token", "value"])
         #expect(try JSONPath("$[?$.secret == @.a]").comparedMemberNames == ["secret", "a"])
-        #expect(try JSONPath("$[?@.items[?@.password != 1]]").comparedMemberNames == ["password"])
+        #expect(try JSONPath("$[?@.items[?@.password != 1]]").comparedMemberNames == ["items", "password"])
+        #expect(try JSONPath("$[?@.token[?@ == 'abc']]").comparedMemberNames == ["token"])
+        #expect(try JSONPath("$[?$.token[?@ == 1]]").comparedMemberNames == ["token"])
+        #expect(try JSONPath("$[?@.token[?@]]").comparedMemberNames.isEmpty)
         #expect(try JSONPath("$[?!(@.a == 1) || @.b < 2]").comparedMemberNames == ["a", "b"])
         #expect(try JSONPath("$[?@.password]").comparedMemberNames.isEmpty)
     }
@@ -228,8 +231,35 @@ struct JSONPathEvaluationTests {
 
     @Test("Repeated descendant segments stop at the work limit instead of exhausting memory")
     func repeatedDescendants() throws {
-        let document = try JSONValue.parse(nested(120))
-        #expect(try workLimit("$..*..*..*..*", document))
+        let document = try JSONValue.parse(nested(60))
+        #expect(try workLimit("$..*..*..*..*..*", document))
+    }
+
+    @Test("Comparisons are charged by the length of what they compare")
+    func longComparisons() throws {
+        let zeros = Array(repeating: "0", count: 1_000).joined(separator: ",")
+        let long = String(repeating: "x", count: 400_000)
+        let strings = try JSONValue.parse(#"{"a":[\#(zeros)],"b":"\#(long)","c":"\#(long)"}"#)
+        #expect(try workLimit("$.a[?$.b == $.c]", strings))
+        #expect(try workLimit("$.a[?$.b < $.c]", strings))
+        #expect(throws: JSONParseError.self) {
+            try JSONValue.parse("1." + String(repeating: "7", count: JSONNumber.maximumLength))
+        }
+    }
+
+    @Test("Every filter term is charged")
+    func filterTerms() throws {
+        let document = JSONValue.array(Array(repeating: .number(JSONNumber(0)), count: 100_000))
+        let terms = Array(repeating: "@.a<1", count: 50).joined(separator: "||")
+        #expect(try workLimit("$[?\(terms)]", document))
+    }
+
+    @Test("A '$' query restarted inside deep filters stops at the recursion limit")
+    func recursionLimit() throws {
+        let document = try JSONValue.parse(nested(62, open: #"{"a":"#, close: "}", inner: #"{"b":1}"#))
+        #expect(throws: JSONPathEvaluationError(kind: .recursionLimitExceeded, path: nil)) {
+            _ = try JSONPath("$..[?@.b && $..[?@.b && $..[?@.b]]]").select(in: document)
+        }
     }
 
     @Test("Filters that compare whole documents stop at the work limit")
@@ -250,7 +280,7 @@ struct JSONPathEvaluationTests {
     @Test("A descendant search over a wide body stays within the default limit")
     func wideDescendants() throws {
         let document = try JSONValue.parse(
-            nested(100, inner: Array(repeating: "0", count: 50_000).joined(separator: ",")))
+            nested(60, inner: Array(repeating: "0", count: 50_000).joined(separator: ",")))
         #expect(try JSONPath("$..x").select(in: document).isEmpty)
     }
 
@@ -265,23 +295,29 @@ struct JSONPathEvaluationTests {
         #expect(seen == 3)
     }
 
-    @Test("A filter comparing a redacted value is refused; selecting it or testing existence is not")
+    private func redactionOptions(_ paths: Set<String>) -> JSONPathEvaluationOptions {
+        JSONPathEvaluationOptions(
+            isRedacted: { paths.contains($0.normalizedPath) },
+            containsRedacted: { node in
+                let path = node.normalizedPath
+                return paths.contains { $0 != path && $0.hasPrefix(path) }
+            })
+    }
+
+    @Test("A filter comparison that could depend on a redacted value is refused; selecting or testing it is not")
     func redactedComparisons() throws {
         let document = try JSONValue.parse(#"[{"password":"[redacted]","name":"a"},{"name":"b"}]"#)
-        let redacted: Set<String> = ["$[0]['password']"]
-        let options = JSONPathEvaluationOptions(holdsRedactedValue: { node in
-            redacted.contains { $0.hasPrefix(node.normalizedPath) }
-        })
+        let options = redactionOptions(["$[0]['password']"])
         for path in ["$[?@.password == 'x']", "$[?@.password != 'x']", "$[?@.password >= 'h']"] {
             #expect(throws: JSONPathEvaluationError(kind: .redactedValueCompared, path: "$[0].password")) {
                 _ = try JSONPath(path).select(in: document, options: options)
             }
         }
-        for path in ["$[?@ == $[1]]", "$[?@ == 'x']"] {
-            #expect(throws: JSONPathEvaluationError(kind: .redactedValueCompared, path: "$[0]")) {
-                _ = try JSONPath(path).select(in: document, options: options)
-            }
+        #expect(throws: JSONPathEvaluationError(kind: .redactedValueCompared, path: "$[0]")) {
+            _ = try JSONPath("$[?@ == $[1]]").select(in: document, options: options)
         }
+        #expect(try JSONPath("$[?@ == 'x']").select(in: document, options: options).isEmpty)
+        #expect(try JSONPath("$[?@ != null]").select(in: document, options: options).count == 2)
         #expect(try JSONPath("$[?@.password]").select(in: document, options: options).count == 1)
         #expect(try JSONPath("$[*].password").select(in: document, options: options).count == 1)
         #expect(try JSONPath("$[?@.name == 'b']").select(in: document, options: options).count == 1)
@@ -405,11 +441,11 @@ struct JSONValueTests {
         #expect(object.members == [.init(name: "a", value: .bool(true))])
     }
 
-    @Test("Nesting is limited to 128 levels")
+    @Test("Nesting is limited to 64 levels")
     func depthBoundary() throws {
-        _ = try JSONValue.parse(String(repeating: "[", count: 128) + String(repeating: "]", count: 128))
+        _ = try JSONValue.parse(String(repeating: "[", count: 64) + String(repeating: "]", count: 64))
         #expect(throws: JSONParseError.self) {
-            try JSONValue.parse(String(repeating: "[", count: 129) + String(repeating: "]", count: 129))
+            try JSONValue.parse(String(repeating: "[", count: 65) + String(repeating: "]", count: 65))
         }
         #expect(throws: JSONParseError.self) {
             try JSONValue.parse(String(repeating: "[", count: 10_000) + String(repeating: "]", count: 10_000))
@@ -436,6 +472,8 @@ struct JSONValueTests {
         let objects = String(repeating: #"{"a":"#, count: depth) + "1" + String(repeating: "}", count: depth)
         let mixed =
             String(repeating: #"{"a":["#, count: depth / 2) + "1" + String(repeating: "]}", count: depth / 2)
+        let longPath = "$" + String(repeating: ".a", count: depth - 1) + "[?@ == 1]"
+        let restarts = "$..[?@.a && $..[?@.a && $..[?@.a && $..[?@.a]]]]"
         for text in [objects, mixed] {
             let survived = onSmallStack {
                 guard let value = try? JSONValue.parse(text), let copy = try? JSONValue.parse(text) else {
@@ -443,6 +481,12 @@ struct JSONValueTests {
                 }
                 guard let nodes = try? JSONPath("$..*").select(in: value), nodes.count == depth else { return false }
                 guard (try? JSONPath("$..[?@.a == 2]").select(in: value)) != nil else { return false }
+                guard (try? JSONPath(longPath).select(in: value)) != nil else { return false }
+                do {
+                    _ = try JSONPath(restarts).select(in: value)
+                } catch {
+                    guard (error as? JSONPathEvaluationError)?.kind == .recursionLimitExceeded else { return false }
+                }
                 let redacted = value.redacting(with: .null) { $0.value == .number(JSONNumber(1)) }
                 return value == copy && value.jsonText == text && redacted.redacted.count == 1
             }

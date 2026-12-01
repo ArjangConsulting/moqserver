@@ -1,5 +1,6 @@
 import Foundation
 import Logging
+import MoqCore
 import Vapor
 
 private let logger = Logger(label: "moqserver.runtime.RuntimeAdmin")
@@ -18,22 +19,23 @@ extension AdminHandler {
         }
         return AdminHandler(
             store: session, config: config, captureRequestHeaders: captureRequestHeaders,
-            captureRequestQuery: captureRequestQuery, credentialNames: credentialNames)
+            captureRequestQuery: captureRequestQuery, captureRequestBodies: captureRequestBodies,
+            credentialNames: credentialNames)
     }
 
     /// POST /_admin/requests/query — evaluates a ``RequestQuery`` over the caller's history.
     func queryRequests(req: Request) async throws -> RequestQueryResult {
         try requireAdminAuth(req: req)
-        let decoded = try req.content.decode(RequestQuery.self)
+        let decoded = try Self.decodeQuery(req.body.data.map { Data(buffer: $0) } ?? Data())
         let routeKeys = Set(await store.allEndpoints().map { "\($0.key.method.rawValue) \($0.key.path)" })
         let query: RequestQuery
         do {
             try decoded.validate(
                 headerCaptureEnabled: captureRequestHeaders, queryCaptureEnabled: captureRequestQuery,
-                credentialNames: credentialNames.current)
+                bodyCaptureEnabled: captureRequestBodies, credentialNames: credentialNames.current)
             query = try decoded.resolvingFilters(routeKeys: routeKeys)
         } catch let error as RequestQueryError {
-            let captureDisabled = error == .headerCaptureDisabled || error == .queryCaptureDisabled
+            let captureDisabled = [.headerCaptureDisabled, .queryCaptureDisabled, .bodyCaptureDisabled].contains(error)
             throw Abort(captureDisabled ? .conflict : .badRequest, reason: error.description)
         }
         let rows: [RequestTrace]
@@ -48,9 +50,42 @@ extension AdminHandler {
         } else {
             rows = try await runtime(req: req).recentRequests().reversed()
         }
-        let result = query.evaluate(rows)
+        let result: RequestQueryResult
+        do {
+            result = try query.evaluate(rows)
+        } catch let error as RequestQueryError {
+            throw Abort(.badRequest, reason: error.description)
+        }
         logger.debug("Request query matched \(result.count) row(s), ok=\(result.ok)")
         return result
+    }
+
+    /// Reads a request query as JSON whatever its `Content-Type`, with one parser for the strict
+    /// checks and the values: duplicate fields, unknown fields and mistyped body operands are
+    /// refused, and body operands keep their exact value.
+    static func decodeQuery(_ data: Data) throws -> RequestQuery {
+        let parsed: (value: JSONValue, hadDuplicateNames: Bool)
+        do {
+            parsed = try JSONValue.parseReportingDuplicates(data)
+        } catch {
+            throw Abort(.badRequest, reason: "A request query must be a JSON object: \(error)")
+        }
+        guard case .object = parsed.value else {
+            throw Abort(.badRequest, reason: "A request query must be a JSON object")
+        }
+        if parsed.hadDuplicateNames {
+            throw Abort(.badRequest, reason: "A request query must not repeat a field")
+        }
+        if let error = RequestQuery.unknownField(in: parsed.value) ?? RequestQuery.bodyOperandError(in: parsed.value) {
+            throw Abort(.badRequest, reason: error.description)
+        }
+        let decoded: RequestQuery
+        do {
+            decoded = try JSONDecoder().decode(RequestQuery.self, from: data)
+        } catch {
+            throw Abort(.badRequest, reason: "Invalid request query: \(error)")
+        }
+        return decoded.withExactBodyOperands(from: parsed.value)
     }
 
     func runtime(req: Request) async throws -> InMemoryMockStore {

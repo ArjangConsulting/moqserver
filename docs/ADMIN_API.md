@@ -324,7 +324,8 @@ before relying on them instead of probing each feature.
   "commit": "0123456789abcdef0123456789abcdef01234567",
   "capabilities": [
     "request-headers", "request-rejections", "request-query", "limited-overrides", "request-query-parameters",
-    "credential-name-lists"
+    "credential-name-lists", "request-bodies", "request-body-predicates", "request-body-redaction",
+    "request-query-strict-fields"
   ]
 }
 ```
@@ -344,6 +345,10 @@ source builds pinned to a commit, too. A server without this route predates all 
 | `limited-overrides` | `PUT /_admin/endpoints/:method/**/variant` accepts `times` |
 | `request-query-parameters` | `serve --capture-request-query` records query parameters on history rows (`requestQuery`), and request queries accept `query` predicates |
 | `credential-name-lists` | Credentials are recognized by exact names only ([credential names](RUNTIME_WORKFLOWS.md#credential-names)): built-in lists, the bundle's `redact:`, declared auth headers and `--redact-*` flags, with `except` and `--no-redact-*` exemptions |
+| `request-bodies` | `serve --capture-request-bodies <bytes>` records `requestBody {value, encoding, size, truncated, contentType}` on history rows ([body capture](#body-capture)) |
+| `request-body-predicates` | Request queries accept `body` conditions: JSONPath (RFC 9535) with filters and without function extensions, the body operators and quantifiers, and the `undecided` result list |
+| `request-body-redaction` | Captured bodies have credentials replaced with `[redacted]` and listed in `requestBody.redactions` with a fingerprint; JSON the server cannot read is `withheld` |
+| `request-query-strict-fields` | Request queries refuse unknown fields, at the top level and inside each predicate, with `400` |
 
 Capability names are permanent. New behaviours add a name; a name disappears only with the
 behaviour it describes.
@@ -459,7 +464,8 @@ for session-local operations; omit it for global state.
 
 History records have `id`, `timestamp` (Unix seconds), `method`, `path`, `endpoint`, `status`,
 optional `variant`, `reason`, optional `callNumber`, optional `requestBody` (with
-`serve --capture-request-bodies`: `{value, encoding, size, truncated}`), optional `requestHeaders` (with
+`serve --capture-request-bodies`: `{value, encoding, size, truncated, contentType, redactions, redactedSize,
+withheld}`; see [body capture](#body-capture)), optional `requestHeaders` (with
 `serve --capture-request-headers`: `[{name, value, truncated, redacted, scheme, fingerprint, cookieNames}]`), optional
 `requestQuery` (with `serve --capture-request-query`: `[{name, value, truncated, redacted, fingerprint}]` in the order
 sent, repeats included; [credential parameters](RUNTIME_WORKFLOWS.md#credential-names) keep only `fingerprint`),
@@ -488,6 +494,12 @@ and Kotlin test clients and any script evaluate the same predicates the same way
 | `times` | `integer` | Exact number of matches expected; omitted means at least one |
 | `scope` | `"session"` \| `"sessionless"` | `sessionless` (needs `X-Mock-Session`): global rows recorded since that session was created, i.e. requests that reached the server without a valid session while the test ran |
 | `includeUnattributed` | `boolean` | With `sessionless` and `claims`: also count session-less rows that carry no token claims |
+| `body` | `BodyPredicate[]` | Conditions on the JSON request body, see [body conditions](#body-conditions); needs `serve --capture-request-bodies <bytes>` (`409` otherwise) |
+
+The query is read as JSON whatever its `Content-Type`. A field this server does not define, a field
+sent twice, or a mistyped operand is refused with `400` naming it (`body[0]: unknown field 'equal'.
+Did you mean 'equals'?`), at the top level and inside each predicate, so a misspelled condition
+fails instead of being ignored (capability `request-query-strict-fields`).
 
 A `HeaderPredicate` is `{name, present?, scheme?, fingerprint?, fingerprintOf?, equals?}`. Every
 field that is set must hold for one occurrence of the header; `present: false` alone means the
@@ -510,11 +522,12 @@ records the route (`POST /graphql`). `method` must be an HTTP method and `path` 
 `/`; any concrete path is otherwise accepted, since the app may call paths the bundle doesn't serve.
 
 Rows are first narrowed by `scope`, `since`, `endpoint`, `method` and `path`; candidates that then
-fail `rejected`, `unmatched`, `headers`, `query` or `claims` are reported as near misses. The response is
-`{ok, count, expected, matched, nearMisses: [{request, failed}], unattributed, message}`:
-`matched` is oldest first (compare a retry's token with the first call's), `nearMisses` holds up to
-10 rows with the labels of the predicates they failed, and `message` is a readable verdict to use as
-an assertion failure message.
+fail `rejected`, `unmatched`, `headers`, `query`, `claims` or `body` are reported as near misses. The
+response is `{ok, count, expected, matched, nearMisses: [{request, failed}], undecided: [{request,
+reason}], unattributed, message}`: `matched` is oldest first (compare a retry's token with the first
+call's), `nearMisses` holds up to 10 rows with the labels of the predicates they failed, `undecided`
+up to 10 rows whose body conditions could not be checked (see below), and `message` is a readable
+verdict to use as an assertion failure message.
 
 ```sh
 # GET /v1/me was called exactly once with a Bearer token whose sub is u1
@@ -529,4 +542,106 @@ curl -s -X POST .../_admin/requests/query -H "X-Mock-Session: $SESSION" \
 # No request was rejected, and none reached the server without this session
 curl -s -X POST .../_admin/requests/query -H "X-Mock-Session: $SESSION" -d '{"rejected":true,"times":0}'
 curl -s -X POST .../_admin/requests/query -H "X-Mock-Session: $SESSION" -d '{"scope":"sessionless","times":0}'
+
+# Exactly one purchase event, however many other events shared the endpoint (needs serve --capture-request-bodies)
+curl -s -X POST .../_admin/requests/query -H "X-Mock-Session: $SESSION" \
+  -d '{"endpoint":"POST /v1/events","times":1,"body":[{"path":"$.type","equals":"purchase"}]}'
 ```
+
+#### Body conditions
+
+A `BodyPredicate` is a JSONPath that selects nodes in the JSON request body, plus operators the
+selected nodes must satisfy. Every condition in `body` must hold for the row (AND), as with
+`headers` and `query`.
+
+```json
+{
+  "endpoint": "POST /v1/orders",
+  "times": 1,
+  "body": [
+    { "path": "$.currency", "in": ["EUR", "USD"] },
+    { "path": "$.items[*].qty", "gt": 0, "quantifier": "all" },
+    { "path": "$.items[?@.sku == 'A1'].qty", "equals": 2 },
+    { "path": "$.coupon", "present": false },
+    { "path": "$.customer.email", "endsWith": "@example.test", "ignoreCase": true },
+    { "path": "$.refresh_token", "fingerprintOf": "the-expected-token" }
+  ]
+}
+```
+
+`path` is [RFC 9535](https://www.rfc-editor.org/rfc/rfc9535) JSONPath, exactly as the RFC defines it:
+
+| Syntax | Meaning | Example |
+|---|---|---|
+| `$` | The whole body | `$` |
+| `.name`, `['name']` | Member of an object (case-sensitive) | `$.user.email`, `$['content-type']` |
+| `[0]`, `[-1]` | Array element; negative counts from the end | `$.items[0]` |
+| `.*`, `[*]` | Every member value or element | `$.items[*].qty` |
+| `[1:3]`, `[::2]` | Slice `start:end:step` | `$.items[:2]` |
+| `[0,2]`, `['a','b']` | Several selectors | `$.user['first','last']` |
+| `..name`, `..*` | Descendants at any depth | `$..id` |
+| `[?...]` | Filter: comparisons, `&&`, `\|\|`, `!`, parentheses, existence | `$.items[?@.qty > 1 && @.gift == true]` |
+
+Function extensions (`length()`, `match()`, ...) are refused with `400`. A filter tests the
+*children* of the node it is attached to: to test a top-level field write
+`{"path": "$.type", "equals": "purchase"}`, not `$[?@.type == 'purchase']`.
+
+| Operator | Operand | Holds for a node when |
+|---|---|---|
+| `present` | boolean | `true`: the path selects something (a `null` member counts). `false`: it selects nothing; combines with no other operator |
+| `equals` | any JSON value | the node deep-equals it; `1` equals `1.0`, objects compare without regard to member order |
+| `in` | non-empty array | the node equals one of the values |
+| `contains`, `startsWith`, `endsWith` | string | the node is a string that contains, starts or ends with it |
+| `matchesRegex` | string | the node is a string in which the pattern is found (unanchored; use `^...$`) |
+| `gt`, `gte`, `lt`, `lte` | number or string | the node has the operand's type and compares so; strings by Unicode scalar, which sorts ISO 8601 dates |
+| `type` | `string`, `number`, `integer`, `boolean`, `null`, `object`, `array` | the node has that type; `integer` is a number with no fractional part, so `1.0` qualifies |
+| `length` | integer | a string with that many Unicode scalars, an array with that many elements, or an object with that many members |
+| `fingerprintOf` | string | the node's fingerprint (first 16 hex of SHA-256, as for headers) equals the operand's; the way to compare a credential |
+| `ignoreCase` | boolean | modifier for `equals`, `in`, `contains`, `startsWith`, `endsWith`, `matchesRegex` |
+| `quantifier` | `any` (default), `all`, `none` | how many selected nodes must satisfy the other operators: at least one; all, and at least one is selected; none (true when nothing is selected) |
+
+Comparisons never convert between types: `"5"` is not `5`, and `true` is not `"true"`. Numbers
+compare by exact value at any size. A condition with only a `path` means `present: true`.
+
+Which rows can be checked:
+
+| Row | Result |
+|---|---|
+| Complete UTF-8 body that parses as JSON, whatever its `Content-Type` | evaluated |
+| No body, a body that is not JSON, or a binary (`base64`) body | fails every condition, including `present: false`, with the reason |
+| Truncated body, withheld body, or JSON beyond this server's limits (nesting deeper than 64, numbers longer than 1024 characters) | **undecided** |
+
+Undecided rows are listed in `undecided`. Without `times`, one definite match is enough for `ok`;
+with `times`, `ok` is false while any undecided row exists, and the message says how large
+`--capture-request-bodies` must be when bodies were truncated. A row that fails another predicate
+is a normal near miss whatever its body.
+
+Credentials: captured bodies are redacted (next section), and the server never compares a redacted
+value. A value operator on a credential-named member (`{"path": "$.password", "equals": ...}`), a
+filter that compares one, or any comparison that reaches a redacted value is refused with `400`.
+Use `present` or `fingerprintOf`, or exempt the name under `redact.except`. Comparing a credential
+member with `null` or a boolean, and `type`, stay allowed, since those values are not redacted.
+Near-miss reasons echo the value found (at most three nodes, each cut to 64 characters; objects and
+arrays are summarized, redacted values print as `<redacted>`).
+
+Limits: at most 16 conditions per query, paths and patterns up to 1024 characters. A path that needs
+more work or recursion than the server allows on the recorded bodies, or regular expressions that
+take more than a second in total, make the query a `400`.
+
+#### Body capture
+
+`serve --capture-request-bodies <bytes>` records `requestBody` on every history row:
+
+- `value`, `encoding` (`utf8` or `base64`), `size` (bytes as sent) and `truncated`; `contentType` is
+  the media type, lowercased and without parameters.
+- Credentials are replaced with `[redacted]` before the body is stored, using the
+  [credential names](RUNTIME_WORKFLOWS.md#credential-names) for query parameters: in JSON, every
+  string or number below a credential-named member and every string holding a JWT under a name that
+  is not exempt (objects and arrays keep their shape; `null` and booleans are kept); in
+  form-urlencoded and multipart bodies, credential fields; in other text, `"name": value` pairs under
+  a credential name and every JWT. Binary bodies are stored as sent.
+- `redactions` lists each replaced value as `{path, fingerprint}` (JSON, an RFC 9535 normalized path
+  such as `$['user']['password']`) or `{name, fingerprint}`; `redactedSize` is the size of the
+  redacted text when redaction changed the body. A body with nothing to redact is stored byte for byte.
+- `withheld` says why a body was not stored at all: JSON this server cannot read, which therefore
+  cannot be redacted by name, or more than 256 credentials.

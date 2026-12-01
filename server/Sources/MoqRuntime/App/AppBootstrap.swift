@@ -84,7 +84,8 @@ public func buildApp(
 
     let adminHandler = AdminHandler(
         store: store, config: config, reloader: reloader, captureRequestHeaders: captureRequestHeaders,
-        captureRequestQuery: captureRequestQuery, credentialNames: runtimeCredentialNames)
+        captureRequestQuery: captureRequestQuery, captureRequestBodies: requestBodyCaptureLimit > 0,
+        credentialNames: runtimeCredentialNames)
     let adminRouter = AdminRouter(handler: adminHandler)
     adminRouter.registerRoutes(on: app)
 

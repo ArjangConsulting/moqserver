@@ -29,6 +29,14 @@ public enum JSONValue: Sendable {
         return try parser.parseDocument()
     }
 
+    /// Parses `data` as ``parse(_:)-(Data)`` does and reports whether a member name appeared twice in
+    /// an object, so a caller can tell that the value is not everything the text held.
+    public static func parseReportingDuplicates(_ data: Data) throws -> (value: JSONValue, hadDuplicateNames: Bool) {
+        var parser = JSONTextParser(bytes: Array(data))
+        let value = try parser.parseDocument()
+        return (value, parser.sawDuplicateName)
+    }
+
     /// The deepest nesting of arrays and objects ``parse(_:)-(Data)`` accepts. Parsing, evaluation
     /// and equality recurse once per level, so the limit keeps a hostile body within a 512 KB thread
     /// stack, the smallest a request handler runs on.
@@ -130,6 +138,16 @@ public enum JSONValue: Sendable {
         }
     }
 
+    /// Work units a comparison of two scalars costs beyond the first: one per 32 bytes of the longer
+    /// string, or of both numbers' spellings.
+    static func comparisonCost(_ lhs: JSONValue, _ rhs: JSONValue) -> Int {
+        switch (lhs, rhs) {
+        case (.string(let left), .string(let right)): return min(left.utf8.count, right.utf8.count) / 32
+        case (.number(let left), .number(let right)): return (left.text.utf8.count + right.text.utf8.count) / 32
+        default: return 0
+        }
+    }
+
     /// Compares by JSONPath equality, spending one unit of `budget` per value visited. `nil` when
     /// the budget ran out before the answer was known.
     func isEqual(to other: JSONValue, budget: inout Int) -> Bool? {
@@ -138,8 +156,15 @@ public enum JSONValue: Sendable {
         switch (self, other) {
         case (.null, .null): return true
         case (.bool(let left), .bool(let right)): return left == right
-        case (.number(let left), .number(let right)): return left == right
-        case (.string(let left), .string(let right)): return left.utf8.elementsEqual(right.utf8)
+        case (.number(let left), .number(let right)):
+            budget -= JSONValue.comparisonCost(self, other)
+            guard budget >= 0 else { return nil }
+            return left == right
+        case (.string(let left), .string(let right)):
+            guard left.utf8.count == right.utf8.count else { return false }
+            budget -= JSONValue.comparisonCost(self, other)
+            guard budget >= 0 else { return nil }
+            return left.utf8.elementsEqual(right.utf8)
         case (.array(let left), .array(let right)):
             guard left.count == right.count else { return false }
             for (leftElement, rightElement) in zip(left, right) {
@@ -207,7 +232,7 @@ extension JSONValue: Equatable {
 extension JSONValue: Codable {
     /// The deepest nesting ``init(from:)`` and ``encode(to:)`` accept, counted from the top of the
     /// coded document, so an admin request cannot exhaust the stack through `Codable` recursion.
-    public static let maximumCodingDepth = 64
+    public static let maximumCodingDepth = 32
 
     /// Decodes an operand from a request. Object members come back sorted by name, since a keyed
     /// container does not report document order; equality ignores member order anyway. Numbers
@@ -306,11 +331,15 @@ public struct JSONNumber: Sendable, CustomStringConvertible {
         self.init(validatedText: value.description)
     }
 
-    /// A number whose `text` has RFC 8259 number syntax. `nil` when its exponent is beyond a billion,
-    /// which no real document needs.
+    /// The longest number spelling accepted. Comparing numbers costs time in proportion to their
+    /// length, and no real document needs more.
+    public static let maximumLength = 1024
+
+    /// A number whose `text` has RFC 8259 number syntax. `nil` when it is longer than
+    /// ``maximumLength`` or its exponent is beyond a billion, which no real document needs.
     init?(validatedText text: String) {
         self.text = text
-        guard decomposed != nil else { return nil }
+        guard text.utf8.count <= Self.maximumLength, decomposed != nil else { return nil }
     }
 
     public var description: String { text }
@@ -379,10 +408,15 @@ public struct JSONNumber: Sendable, CustomStringConvertible {
                 exponentNegative = bytes[index] == UInt8(ascii: "-")
                 index += 1
             }
+            var overflow = false
             while index < bytes.count {
-                exponent = exponent * 10 + Int(bytes[index] - UInt8(ascii: "0"))
-                guard exponent <= Self.maximumExponent else { return nil }
+                exponent = min(exponent * 10 + Int(bytes[index] - UInt8(ascii: "0")), Self.maximumExponent + 1)
+                overflow = overflow || exponent > Self.maximumExponent
                 index += 1
+            }
+            if overflow {
+                guard digits.isEmpty else { return nil }
+                return Parts(negative: false, digits: [], exponent: 0)
             }
             if exponentNegative { exponent = -exponent }
         }
@@ -447,6 +481,11 @@ public struct JSONObject: Sendable {
         public init(name: String, value: JSONValue) {
             self.name = name
             self.value = value
+        }
+
+        /// Names compare by Unicode scalars, as everywhere in JSON.
+        public static func == (lhs: Member, rhs: Member) -> Bool {
+            lhs.name.utf8.elementsEqual(rhs.name.utf8) && lhs.value == rhs.value
         }
     }
 
@@ -516,16 +555,28 @@ public struct JSONParseError: Error, Equatable, CustomStringConvertible {
     public let message: String
     /// Zero-based byte offset into the UTF-8 text.
     public let offset: Int
+    /// `true` when the text may be valid JSON that exceeds this parser's limits (nesting deeper than
+    /// ``JSONValue/maximumDepth``, or a number beyond ``JSONNumber/maximumLength`` characters or an
+    /// exponent of a billion), rather than text that is not JSON.
+    public var exceedsLimits: Bool = false
+
+    public init(message: String, offset: Int, exceedsLimits: Bool = false) {
+        self.message = message
+        self.offset = offset
+        self.exceedsLimits = exceedsLimits
+    }
 
     public var description: String { "\(message) at byte \(offset)" }
 }
 
 /// A strict RFC 8259 parser over UTF-8 bytes.
 struct JSONTextParser {
-    static let maximumDepth = 128
+    static let maximumDepth = 64
 
     private let bytes: [UInt8]
     private var index = 0
+    /// Whether an object repeated a member name; the parser keeps the last value.
+    private(set) var sawDuplicateName = false
 
     init(bytes: [UInt8]) {
         self.bytes = bytes
@@ -557,10 +608,16 @@ struct JSONTextParser {
         guard index < bytes.count else { throw error("unexpected end of JSON") }
         switch bytes[index] {
         case UInt8(ascii: "{"):
-            guard depth < Self.maximumDepth else { throw error("nesting deeper than \(Self.maximumDepth) levels") }
+            guard depth < Self.maximumDepth else {
+                throw JSONParseError(
+                    message: "nesting deeper than \(Self.maximumDepth) levels", offset: index, exceedsLimits: true)
+            }
             return try parseObject(depth: depth)
         case UInt8(ascii: "["):
-            guard depth < Self.maximumDepth else { throw error("nesting deeper than \(Self.maximumDepth) levels") }
+            guard depth < Self.maximumDepth else {
+                throw JSONParseError(
+                    message: "nesting deeper than \(Self.maximumDepth) levels", offset: index, exceedsLimits: true)
+            }
             return try parseArray(depth: depth)
         case UInt8(ascii: "\""): return .string(try parseString())
         case UInt8(ascii: "t"): return try parseKeyword("true", .bool(true))
@@ -601,6 +658,7 @@ struct JSONTextParser {
             let value = try parseValue(depth: depth + 1)
             let key = ScalarKey(name: name)
             if let position = positions[key] {
+                sawDuplicateName = true
                 members[position] = JSONObject.Member(name: name, value: value)
             } else {
                 positions[key] = members.count
@@ -666,7 +724,7 @@ struct JSONTextParser {
         }
         let text = String(decoding: bytes[start..<index], as: UTF8.self)
         guard let number = JSONNumber(validatedText: text) else {
-            throw JSONParseError(message: "number out of range", offset: start)
+            throw JSONParseError(message: "number out of range", offset: start, exceedsLimits: true)
         }
         return number
     }

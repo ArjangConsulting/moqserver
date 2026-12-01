@@ -129,17 +129,55 @@ public struct CredentialNames: Sendable, Equatable {
         return !isExemptQueryParameter(name) && value.map(Self.containsJWT) == true
     }
 
+    /// Whether JSON or form body member `name` is a credential by name alone. Bodies use the query
+    /// parameter list: OAuth sends the same names in a body as in a query string.
+    public func isCredentialBodyField(_ name: String) -> Bool { isCredentialQueryParameter(name) }
+
+    /// Whether body member `name` was exempted, so its value is kept whatever it holds.
+    public func isExemptBodyField(_ name: String) -> Bool { isExemptQueryParameter(name) }
+
+    /// Whether a body member is a credential by name, or, unless exempt, because its string value
+    /// holds a JWT. `name` is `nil` for a value with no member name on its path, such as a JWT
+    /// sent as the whole body or in a top-level array; it is never exempt.
+    public func isCredentialBodyField(_ name: String?, value: String?) -> Bool {
+        if let name, isCredentialBodyField(name) { return true }
+        if let name, isExemptBodyField(name) { return false }
+        return value.map(Self.containsJWT) == true
+    }
+
     /// Lowercased, trimmed, with `-` and `_` removed.
     public static func normalize(_ name: String) -> String {
         name.trimmingCharacters(in: .whitespaces).lowercased().filter { $0 != "-" && $0 != "_" }
     }
 
+    /// ``jwtPattern``, compiled once.
+    private static let jwt = SharedExpression(jwtPattern)
+
     /// Whether `value` contains a JWT.
     public static func containsJWT(_ value: String) -> Bool {
-        value.range(of: jwtPattern, options: .regularExpression) != nil
+        guard value.contains(".eyJ"), let expression = jwt.expression else { return false }
+        return expression.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
+    }
+
+    /// The ranges of every JWT in `value`, in order.
+    public static func jwtRanges(in value: String) -> [Range<String.Index>] {
+        guard value.contains(".eyJ"), let expression = jwt.expression else { return [] }
+        return expression.matches(in: value, range: NSRange(value.startIndex..., in: value)).compactMap {
+            Range($0.range, in: value)
+        }
     }
 
     static func normalizedSet(_ names: some Sequence<String>) -> Set<String> {
         Set(names.map(normalize).filter { !$0.isEmpty })
+    }
+}
+
+/// Holds a compiled regular expression for sharing between threads, which `NSRegularExpression`
+/// supports although Linux Foundation does not mark it `Sendable`.
+private final class SharedExpression: @unchecked Sendable {
+    let expression: NSRegularExpression?
+
+    init(_ pattern: String) {
+        expression = try? NSRegularExpression(pattern: pattern)
     }
 }

@@ -12,16 +12,33 @@ Decisions taken after this design was written, which override the text below whe
   and would get their own capability if they are ever added.
 - The engine has its own `JSONValue` (`MoqCore/JSONPath/JSONValue.swift`) instead of
   `AnyCodableValue`: object members in document order, numbers kept as their text and compared
-  exactly at any size, a strict RFC 8259 parser (a leading BOM is skipped, unpaired surrogate
-  escapes become U+FFFD), nesting limited to 128 levels so evaluation fits a 512 KB thread stack.
-- Evaluation has a work budget (`JSONPathEvaluationOptions.maximumWork`, default 1,000,000) and
-  throws when it is spent, so a hostile path or body cannot take unbounded time or memory.
-- Filters and credentials: a name a filter compares (`JSONPath.comparedMemberNames`) is checked
-  against the credential list like a path's own names, and a filter comparison that reaches a
-  redacted node at evaluation time throws `redactedValueCompared` instead of comparing the
-  placeholder. Existence tests on credential members stay allowed.
-- A node's credential check uses every member name on its path (`JSONPathNode.memberNames`), so a
-  node inside a credential member is part of that credential.
+  exactly at any size (spellings up to 1024 characters), a strict RFC 8259 parser (a leading BOM is
+  skipped, unpaired surrogate escapes become U+FFFD), nesting limited to 64 levels.
+- Evaluation has a work budget (`JSONPathEvaluationOptions.maximumWork`, default 4,000,000; a
+  request query spends at most 20,000,000 over all rows) that charges nodes, filter terms and the
+  length of compared strings and numbers, and a recursion limit of 96 levels so a hostile path
+  cannot exhaust a 512 KB thread stack. Either limit makes the query a `400`.
+- Stored-body redaction replaces scalar values only: every scalar below a credential-named member,
+  and every string holding a JWT under a name that is not exempt. Objects and arrays keep their
+  structure, and each redacted scalar gets its own `redactions` entry. A query that stops at a
+  placeholder would therefore have stopped at the original value too, so paths may go through a
+  credential member (the "goes through" refusal in section 7 is dropped).
+- Comparing a redacted value is refused with `400`: a value operator on a redacted node, `equals`
+  or `in` on a node that contains one, a filter comparison with a redacted operand (or one that
+  contains a redacted node, against an array or object), and, statically, a value operator on a
+  credential name in the path's last segment or a credential name a filter compares
+  (`JSONPath.comparedMemberNames`, which includes names leading into a comparing filter).
+  `present`, `fingerprintOf` and existence tests stay allowed. Failing such a node instead would
+  let `times: 0` or `quantifier: none` pass without the value ever being checked.
+- Body operands are read from the raw request JSON, so numbers in `equals`, `in` and the ordering
+  operators keep their exact value.
+- Capture also scrubs bodies that are not JSON: credential fields of form-urlencoded (declared or
+  form-shaped) and multipart bodies, the whole value of `"name": value` pairs under a credential name
+  (malformed JSON, JSON lines), and every JWT. Such a body is never evaluated as JSON. A body
+  that repeats a member name is stored re-serialized; JSON beyond the parser's limits, or a body with
+  more than 256 credentials, is `withheld` (not stored) and its rows are undecided.
+- The admin query is read as JSON whatever its `Content-Type`; an empty body, a repeated field, an
+  unknown field or a mistyped operand is a `400`.
 
 ## 1. Summary
 

@@ -637,7 +637,9 @@ public struct MockHandler: Sendable {
 
     private func capturedBody(_ req: Request) -> CapturedBody? {
         guard requestBodyCaptureLimit > 0, let buffer = req.body.data, buffer.readableBytes > 0 else { return nil }
-        return CapturedBody.capture(Data(buffer: buffer), limit: requestBodyCaptureLimit)
+        return CapturedBody.capture(
+            Data(buffer: buffer), limit: requestBodyCaptureLimit, contentType: req.headers.first(name: .contentType),
+            credentialNames: credentialNames.current)
     }
 
     // MARK: - Response templating

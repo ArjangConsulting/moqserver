@@ -43,4 +43,15 @@ public enum ServerCapability: String, CaseIterable, Sendable {
     /// declared auth headers and `--redact-header`/`--redact-query-parameter`, with exemptions via
     /// `redact.except` and `--no-redact-*`. Other names such as `keyword` keep their values.
     case credentialNameLists = "credential-name-lists"
+    /// `serve --capture-request-bodies <bytes>` records `requestBody {value, encoding, size, truncated,
+    /// contentType}` on history rows.
+    case requestBodies = "request-bodies"
+    /// Request queries accept `body` conditions: RFC 9535 JSONPath with filters and without function
+    /// extensions, the body operators and quantifiers, and the `undecided` result list.
+    case requestBodyPredicates = "request-body-predicates"
+    /// Captured bodies replace credential members and parameters with `[redacted]` and list them in
+    /// `requestBody.redactions` with a fingerprint.
+    case requestBodyRedaction = "request-body-redaction"
+    /// Request queries refuse unknown fields, at the top level and inside each predicate, with `400`.
+    case requestQueryStrictFields = "request-query-strict-fields"
 }

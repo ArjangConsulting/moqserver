@@ -7,8 +7,12 @@ import MoqCore
 ///
 /// Rows are first narrowed by ``scope``, ``since``, ``endpoint``, ``method`` and ``path``. Those are
 /// the candidates. A candidate matches when it also passes ``rejected``, ``unmatched``, ``headers``,
-/// ``query`` and ``claims``;
-/// candidates that fail are reported as near misses with the predicates they failed.
+/// ``query``, ``claims`` and ``body``; candidates that fail are reported as near misses with the
+/// predicates they failed. A candidate whose body was truncated or withheld, or is JSON beyond the
+/// server's limits, cannot be checked against ``body`` and is reported as undecided.
+///
+/// Unknown fields are refused, at the top level and inside each predicate, so a misspelled
+/// condition fails loudly instead of being ignored.
 public struct RequestQuery: Codable, Sendable, Equatable {
     public enum Scope: String, Codable, Sendable {
         /// The caller's history: its session's when it sends `X-Mock-Session`, else the global one.
@@ -42,12 +46,14 @@ public struct RequestQuery: Codable, Sendable, Equatable {
     /// With ``Scope/sessionless`` and ``claims``: also count rows that carry no token claims at all.
     /// They are listed in `unattributed` either way.
     public var includeUnattributed: Bool?
+    /// Conditions on the JSON request body. Needs `serve --capture-request-bodies <bytes>`.
+    public var body: [BodyPredicate]?
 
     public init(
         endpoint: String? = nil, method: String? = nil, path: String? = nil, since: Double? = nil,
         rejected: Bool? = nil, unmatched: Bool? = nil, headers: [HeaderPredicate]? = nil,
         query: [QueryPredicate]? = nil, claims: [String: String]? = nil, times: Int? = nil, scope: Scope? = nil,
-        includeUnattributed: Bool? = nil
+        includeUnattributed: Bool? = nil, body: [BodyPredicate]? = nil
     ) {
         self.endpoint = endpoint
         self.method = method
@@ -61,7 +67,14 @@ public struct RequestQuery: Codable, Sendable, Equatable {
         self.times = times
         self.scope = scope
         self.includeUnattributed = includeUnattributed
+        self.body = body
     }
+
+    /// Every field a request query may carry, in wire spelling.
+    static let fieldNames = [
+        "endpoint", "method", "path", "since", "rejected", "unmatched", "headers", "query", "claims", "times", "scope",
+        "includeUnattributed", "body",
+    ]
 }
 
 /// One header condition. Every field that is set must hold for the same header occurrence.
@@ -141,6 +154,14 @@ public struct RequestQueryNearMiss: Codable, Sendable {
     public let failed: [String]
 }
 
+/// A candidate that passed every other predicate but whose body conditions could not be checked:
+/// its body was truncated or withheld, or is JSON beyond the server's limits.
+public struct RequestQueryUndecided: Codable, Sendable {
+    public let request: RequestTrace
+    /// Why, e.g. `body truncated: 4096 of 18234 bytes captured`.
+    public let reason: String
+}
+
 public struct RequestQueryResult: Codable, Sendable {
     /// Whether the match count meets ``RequestQuery/times`` (at least one when `times` is `nil`).
     public let ok: Bool
@@ -150,6 +171,9 @@ public struct RequestQueryResult: Codable, Sendable {
     public let matched: [RequestTrace]
     /// Up to 10 candidates that failed a predicate, oldest first.
     public let nearMisses: [RequestQueryNearMiss]
+    /// Up to 10 candidates whose body conditions could not be checked (a truncated or withheld body,
+    /// or JSON beyond the server's limits), oldest first. While any exist, a query with ``RequestQuery/times`` is not ok.
+    public let undecided: [RequestQueryUndecided]
     /// Session-less rows with no token claims, when the query filtered by claims.
     public let unattributed: [RequestTrace]
     /// A readable verdict, suitable as an assertion failure message.
@@ -170,6 +194,21 @@ public enum RequestQueryError: Error, Equatable, CustomStringConvertible {
     case unknownEndpoint(String, suggestion: String?)
     case unknownMethod(String)
     case relativePath(String)
+    /// `location` is `nil` at the top level, else e.g. `body[0]` or `headers[1]`.
+    case unknownField(location: String?, name: String, suggestion: String?)
+    case bodyCaptureDisabled
+    case tooManyBodyPredicates
+    case missingBodyPath(index: Int)
+    case invalidBodyPath(index: Int, path: String, detail: String)
+    case unsupportedBodyPath(index: Int, detail: String)
+    case invalidBodyRegex(index: Int, pattern: String, detail: String)
+    case invalidBodyOperand(index: Int, detail: String)
+    case conflictingBodyOperators(index: Int, detail: String)
+    case valueOfCredentialMember(index: Int, name: String)
+    case filterComparesCredential(index: Int, name: String)
+    case bodyComparesRedactedValue(index: Int, path: String)
+    case bodyQueryTooExpensive(index: Int)
+    case bodyRegexTooSlow(index: Int, pattern: String)
 
     public var description: String {
         switch self {
@@ -200,6 +239,40 @@ public enum RequestQueryError: Error, Equatable, CustomStringConvertible {
             return "'\(method)' is not an HTTP method"
         case .relativePath(let path):
             return "path '\(path)' must start with '/'"
+        case .unknownField(let location, let name, let suggestion):
+            let hint = suggestion.map { ". Did you mean '\($0)'?" } ?? ""
+            return "\(location.map { "\($0): " } ?? "")unknown field '\(name)'\(hint)"
+        case .bodyCaptureDisabled:
+            return "Body predicates need the server to run with --capture-request-bodies <bytes>"
+        case .tooManyBodyPredicates:
+            return "A request query takes at most \(BodyPredicate.maximumConditions) body conditions"
+        case .missingBodyPath(let index):
+            return "body[\(index)]: path is required, e.g. '$.type'"
+        case .invalidBodyPath(let index, let path, let detail):
+            return "body[\(index)].path '\(path)': \(detail)"
+        case .unsupportedBodyPath(let index, let detail):
+            return "body[\(index)].path: \(detail)"
+        case .invalidBodyRegex(let index, let pattern, let detail):
+            return "body[\(index)].matchesRegex '\(pattern)': \(detail)"
+        case .invalidBodyOperand(_, let detail):
+            return detail
+        case .conflictingBodyOperators(let index, let detail):
+            return "body[\(index)]: \(detail)"
+        case .valueOfCredentialMember(let index, let name):
+            return
+                "body[\(index)]: member '\(name)' is a credential and its value is not compared; use present or fingerprintOf, or exempt the name under redact.except"
+        case .filterComparesCredential(let index, let name):
+            return
+                "body[\(index)].path: the filter compares credential member '\(name)', whose value is not compared; test it for existence with [?@.\(name)], or use fingerprintOf on its own path"
+        case .bodyComparesRedactedValue(let index, let path):
+            return
+                "body[\(index)]: \(path) holds a redacted credential and its value is not compared; use present or fingerprintOf on the credential's own path, or exempt its name under redact.except"
+        case .bodyRegexTooSlow(let index, let pattern):
+            return
+                "body[\(index)].matchesRegex '\(pattern)' took longer than the server allows on the recorded bodies; use a simpler pattern"
+        case .bodyQueryTooExpensive(let index):
+            return
+                "body[\(index)].path needs more work than the server allows on the recorded bodies; narrow the path, or the rows with endpoint and since"
         }
     }
 }
@@ -260,7 +333,8 @@ extension RequestQuery {
     /// Checks the query before evaluation, so a predicate that cannot be answered fails loudly
     /// instead of silently passing.
     func validate(
-        headerCaptureEnabled: Bool, queryCaptureEnabled: Bool = false, credentialNames: CredentialNames = .builtIn
+        headerCaptureEnabled: Bool, queryCaptureEnabled: Bool = false, bodyCaptureEnabled: Bool = false,
+        credentialNames: CredentialNames = .builtIn
     ) throws {
         if let times, times < 0 { throw RequestQueryError.negativeTimes }
         for predicate in headers ?? [] {
@@ -276,37 +350,158 @@ extension RequestQuery {
                 throw RequestQueryError.valueOfCredentialParameter(predicate.name)
             }
         }
+        let bodyConditions = body ?? []
+        if bodyConditions.count > BodyPredicate.maximumConditions { throw RequestQueryError.tooManyBodyPredicates }
+        for (index, predicate) in bodyConditions.enumerated() {
+            try predicate.validate(index: index, credentialNames: credentialNames)
+        }
         if !(headers ?? []).isEmpty, !headerCaptureEnabled { throw RequestQueryError.headerCaptureDisabled }
         if !(query ?? []).isEmpty, !queryCaptureEnabled { throw RequestQueryError.queryCaptureDisabled }
+        if !bodyConditions.isEmpty, !bodyCaptureEnabled { throw RequestQueryError.bodyCaptureDisabled }
+    }
+
+    /// This query with its body operands taken from `json`, the query as sent; see
+    /// ``BodyPredicate/withExactOperands(from:)``.
+    func withExactBodyOperands(from json: JSONValue) -> RequestQuery {
+        guard let conditions = body, case .object(let object) = json, case .array(let raw)? = object["body"],
+            raw.count == conditions.count
+        else { return self }
+        var exact = self
+        exact.body = zip(conditions, raw).map { condition, raw in
+            guard case .object(let fields) = raw else { return condition }
+            return condition.withExactOperands(from: fields)
+        }
+        return exact
+    }
+
+    /// The first field `json`, a request query as sent, carries that no version of this server
+    /// defines, at the top level or inside a header, query or body predicate.
+    static func unknownField(in json: JSONValue) -> RequestQueryError? {
+        guard case .object(let object) = json else { return nil }
+        if let error = unknownField(in: object, known: fieldNames, location: nil) { return error }
+        let nested: [(String, [String])] = [
+            ("headers", ["name", "present", "scheme", "fingerprint", "fingerprintOf", "equals"]),
+            ("query", ["name", "present", "equals", "fingerprint", "fingerprintOf"]),
+            ("body", BodyPredicate.CodingKeys.allCases.map(\.stringValue)),
+        ]
+        for (field, known) in nested {
+            guard case .array(let elements)? = object[field] else { continue }
+            for (index, element) in elements.enumerated() {
+                guard case .object(let predicate) = element else { continue }
+                if let error = unknownField(in: predicate, known: known, location: "\(field)[\(index)]") {
+                    return error
+                }
+            }
+        }
+        return nil
+    }
+
+    /// The first body-condition operand in `json` whose JSON type is wrong, with the message design
+    /// section 8.1 gives, so the caller never sees a `Codable` error for it.
+    static func bodyOperandError(in json: JSONValue) -> RequestQueryError? {
+        guard case .object(let object) = json, case .array(let conditions)? = object["body"] else { return nil }
+        for (index, element) in conditions.enumerated() {
+            let label = "body[\(index)]"
+            guard case .object(let condition) = element else {
+                return .invalidBodyOperand(index: index, detail: "\(label) must be an object")
+            }
+            for member in condition.members {
+                if let problem = operandProblem(member.name, member.value) {
+                    return .invalidBodyOperand(index: index, detail: "\(label).\(member.name) \(problem)")
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func operandProblem(_ name: String, _ value: JSONValue) -> String? {
+        switch (name, value) {
+        case ("path", .string), ("contains", .string), ("startsWith", .string), ("endsWith", .string),
+            ("matchesRegex", .string), ("fingerprintOf", .string), ("present", .bool), ("ignoreCase", .bool),
+            ("equals", _), ("in", .array):
+            return nil
+        case ("path", _), ("contains", _), ("startsWith", _), ("endsWith", _), ("matchesRegex", _),
+            ("fingerprintOf", _):
+            return "must be a string"
+        case ("present", _), ("ignoreCase", _): return "must be true or false"
+        case ("in", _): return "must be a non-empty array"
+        case ("quantifier", .string(let text)) where ["any", "all", "none"].contains(text): return nil
+        case ("quantifier", _): return "must be any, all or none"
+        case ("type", .string(let text)) where BodyPredicate.ValueType(rawValue: text) != nil: return nil
+        case ("type", _): return "must be string, number, integer, boolean, null, object or array"
+        case ("length", .number(let number)) where number.integerValue.map({ $0 >= 0 && $0 <= Int32.max }) == true:
+            return nil
+        case ("length", _): return "must be 0 or more"
+        case ("gt", .number), ("gt", .string), ("gte", .number), ("gte", .string), ("lt", .number),
+            ("lt", .string), ("lte", .number), ("lte", .string):
+            return nil
+        case ("gt", _), ("gte", _), ("lt", _), ("lte", _): return "must be a number or a string"
+        default: return nil
+        }
+    }
+
+    private static func unknownField(
+        in object: JSONObject, known: [String], location: String?
+    )
+        -> RequestQueryError?
+    {
+        guard let name = object.members.map(\.name).first(where: { !known.contains($0) }) else { return nil }
+        let scored = known.map { ($0, editDistance(name.lowercased(), $0.lowercased())) }.min { $0.1 < $1.1 }
+        let suggestion = scored.flatMap { $0.1 <= max(1, name.count / 3) && $0.1 < name.count ? $0.0 : nil }
+        return .unknownField(location: location, name: name, suggestion: suggestion)
     }
 
     /// Evaluates the query over `rows`, which must be oldest first.
-    func evaluate(_ rows: [RequestTrace]) -> RequestQueryResult {
+    ///
+    /// - Throws: ``RequestQueryError`` when a body condition cannot be answered on a recorded body:
+    ///   it would compare a redacted credential, or needs more work than the server allows.
+    func evaluate(_ rows: [RequestTrace]) throws -> RequestQueryResult {
         let candidates = rows.filter(isCandidate)
         let filtersClaims = !(claims ?? [:]).isEmpty
         let countsUnattributed = scope == .sessionless && filtersClaims && includeUnattributed == true
+        let bodyConditions = try BodyConditionEvaluator(body ?? [])
         var matched: [RequestTrace] = []
         var unattributed: [RequestTrace] = []
         var nearMisses: [RequestQueryNearMiss] = []
+        var undecided: [RequestQueryUndecided] = []
+        var undecidedCount = 0
+        var largestUndecided = 0
         for row in candidates {
             let rowClaims = row.addons?["jwt-claims"] ?? [:]
-            if scope == .sessionless, filtersClaims, rowClaims.isEmpty {
-                unattributed.append(row)
-                if countsUnattributed, failures(of: row, checkClaims: false).isEmpty { matched.append(row) }
-                continue
+            let isUnattributed = scope == .sessionless && filtersClaims && rowClaims.isEmpty
+            if isUnattributed { unattributed.append(row) }
+            if isUnattributed, !countsUnattributed { continue }
+            var failed = failures(of: row, checkClaims: !isUnattributed)
+            if failed.isEmpty, !bodyConditions.isEmpty {
+                switch try bodyConditions.outcome(of: row) {
+                case .holds:
+                    break
+                case .fails(let bodyFailures):
+                    failed = bodyFailures
+                case .undecided(let reason, let truncated):
+                    undecidedCount += 1
+                    if truncated, let body = row.requestBody {
+                        largestUndecided = max(largestUndecided, body.redactedSize ?? body.size)
+                    }
+                    if undecided.count < Self.nearMissLimit {
+                        undecided.append(RequestQueryUndecided(request: row, reason: reason))
+                    }
+                    continue
+                }
             }
-            let failed = failures(of: row, checkClaims: true)
             if failed.isEmpty {
                 matched.append(row)
-            } else if nearMisses.count < Self.nearMissLimit {
+            } else if !isUnattributed, nearMisses.count < Self.nearMissLimit {
                 nearMisses.append(RequestQueryNearMiss(request: row, failed: failed))
             }
         }
-        let ok = times.map { matched.count == $0 } ?? !matched.isEmpty
+        let ok = times.map { matched.count == $0 && undecidedCount == 0 } ?? !matched.isEmpty
         return RequestQueryResult(
             ok: ok, count: matched.count, expected: times, matched: matched, nearMisses: nearMisses,
-            unattributed: filtersClaims && scope == .sessionless ? unattributed : [],
-            message: message(ok: ok, matched: matched, nearMisses: nearMisses, unattributed: unattributed))
+            undecided: undecided, unattributed: filtersClaims && scope == .sessionless ? unattributed : [],
+            message: message(
+                ok: ok, matched: matched, nearMisses: nearMisses,
+                undecided: (undecided, undecidedCount, largestUndecided), unattributed: unattributed))
     }
 
     private func isCandidate(_ row: RequestTrace) -> Bool {
@@ -382,7 +577,8 @@ extension RequestQuery {
     }
 
     private func message(
-        ok: Bool, matched: [RequestTrace], nearMisses: [RequestQueryNearMiss], unattributed: [RequestTrace]
+        ok: Bool, matched: [RequestTrace], nearMisses: [RequestQueryNearMiss],
+        undecided: (rows: [RequestQueryUndecided], count: Int, largest: Int), unattributed: [RequestTrace]
     ) -> String {
         let count = matched.count
         var subject = "request(s)"
@@ -398,12 +594,24 @@ extension RequestQuery {
         conditions += (headers ?? []).map(\.label)
         conditions += (query ?? []).map(\.label)
         conditions += (claims ?? [:]).sorted(by: { $0.key < $1.key }).map { "claim \($0.key)=\($0.value)" }
+        conditions += (body ?? []).map(\.label)
         let matching = conditions.isEmpty ? "" : " matching [\(conditions.joined(separator: ", "))]"
         let window = since.map { " since \($0)" } ?? ""
         let expectation = times.map { "exactly \($0)" } ?? "at least 1"
 
         guard !ok else { return "Found \(count) \(subject)\(matching)\(window), expected \(expectation)." }
         var lines = ["Expected \(expectation) \(subject)\(matching)\(window), found \(count)."]
+        if undecided.count > 0 {
+            lines[0].removeLast()
+            lines[0] +=
+                (times == nil ? "; " : ", but ")
+                + "\(undecided.count) candidate request(s) could not be checked against the body conditions."
+            if undecided.largest > 0 {
+                lines.append(
+                    "Bodies were truncated: raise serve --capture-request-bodies to at least \(undecided.largest) bytes."
+                )
+            }
+        }
         if let times, count > times {
             lines.append("Matched:")
             lines += matched.prefix(Self.nearMissLimit).map { "  \(Self.describe($0))" }
@@ -413,6 +621,10 @@ extension RequestQuery {
             lines += nearMisses.map { miss in
                 "  \(Self.describe(miss.request)): failed \(miss.failed.joined(separator: ", "))"
             }
+        }
+        if !undecided.rows.isEmpty {
+            lines.append("Could not check:")
+            lines += undecided.rows.map { "  \(Self.describe($0.request)): \($0.reason)" }
         }
         if !unattributed.isEmpty {
             lines.append(
