@@ -172,7 +172,13 @@ the server evaluates: a JSONPath such as `$.type` or `$.items[*].qty` with opera
 `in`, `gt` or `matchesRegex` ([body conditions](ADMIN_API.md#body-conditions)). Both clients take
 them as `assertRequest(..., body:)`. Capture is off by default, because bodies can contain personal
 data. A body larger than the limit is truncated, and a query with `times` then fails rather than
-guess, so set the limit above the largest body the checks need. Session IDs select test state, not an authentication boundary. Admin
+guess, so set the limit above the largest body the checks need.
+
+To compare requests with each other, for example that a retry sent a different token than the call
+it retried, use `distinct` or `increasing`
+([comparing matched requests](ADMIN_API.md#comparing-matched-requests)).
+
+Session IDs select test state, not an authentication boundary. Admin
 credentials remain required when configured. If the app cannot attach a session header, use a
 separate server process/port for each parallel suite.
 

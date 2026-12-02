@@ -63,6 +63,13 @@ clients do). Credentials in bodies are stored redacted: compare them with `finge
 `equals`.
 `docs/ADMIN_API.md` ("Body conditions") lists the operators.
 
+To prove a retry sent a different token than the call it retried, compare the matched requests
+instead of reading history: `{"endpoint":"GET /v1/me","times":2,"distinct":["header:Authorization"]}`
+(needs `--capture-request-headers`; credentials compare by fingerprint). `increasing` checks that a
+value went up from each request to the next, for sequential requests only. Check
+`request-query-distinct` or `request-query-increasing` in `GET /_admin/version` first. See "Comparing matched requests" in
+`docs/ADMIN_API.md`.
+
 ## Authoring from a script or CI
 
 `moqserver` itself only `serve`s and `validate`s — it has no authoring subcommands, by design (see

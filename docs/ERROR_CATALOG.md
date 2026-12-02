@@ -57,10 +57,10 @@ Admin errors use the same shape. `code` is derived from the HTTP status:
 
 | Code | Status | Trigger |
 |------|--------|---------|
-| `bad_request` | `400` | Unknown variant, invalid scenario name, or a scenario override naming an unknown endpoint key or variant. A request query that is empty or not a JSON object, repeats a field, has an unknown field or an unknown endpoint, more than 16 body conditions, a malformed body path, operator, operand or regex, a value comparison on a credential, or a body condition that needs more work, recursion or regular-expression time than the server allows on the recorded bodies |
+| `bad_request` | `400` | Unknown variant, invalid scenario name, or a scenario override naming an unknown endpoint key or variant. A request query that is empty or not a JSON object, repeats a field, has an unknown field or an unknown endpoint, more than 16 body conditions, a malformed body path, operator, operand or regex, a value comparison on a credential, a body condition that needs more work, recursion or regular-expression time than the server allows on the recorded bodies, or a `distinct` or `increasing` key that is malformed, repeated, a credential under `increasing`, or used with `times` 0 or 1 |
 | `unauthorized` | `401` | The config has an `admin` section and the request lacks its credentials |
 | `not_found` | `404` | Unknown endpoint, scenario, or session. For a GraphQL route the hint lists the `?operation=` selectors |
-| `conflict` | `409` | Scenario or session capacity reached (100 scenarios, 64 sessions); list sessions with `GET /_admin/sessions` and delete unused ones. A request query uses header, query or body predicates the server is not capturing (`--capture-request-headers`, `--capture-request-query`, `--capture-request-bodies`) |
+| `conflict` | `409` | Scenario or session capacity reached (100 scenarios, 64 sessions); list sessions with `GET /_admin/sessions` and delete unused ones. A request query uses header, query or body predicates, or `distinct`/`increasing` keys, the server is not capturing (`--capture-request-headers`, `--capture-request-query`, `--capture-request-bodies`) |
 | `unprocessable_entity` | `422` | `POST /_admin/reload` found the bundle invalid; the previous version keeps serving |
 | `not_implemented` | `501` | `POST /_admin/reload` on a server not started from a project path |
 

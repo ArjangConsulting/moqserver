@@ -44,6 +44,8 @@ An app whose APIs need no per-test state can send no session header and use glob
   see. Session IDs select test state; they are not a security boundary.
 - **OpenAPI compliance validation.** Request rules check what a bundle declares, not a whole
   specification.
+- **A query language over request history.** Request queries filter rows and check that matched
+  rows differ, or increase, on named keys; they do not group, aggregate, join or sort.
 - **Validating a request body against a schema.** Body conditions check individual values a test
   names; they do not validate structure, transform bodies or return extracted values.
 - **Performance or load testing.** The server is built for functional tests and local development.
