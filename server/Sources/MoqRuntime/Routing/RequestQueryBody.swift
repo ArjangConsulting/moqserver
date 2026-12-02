@@ -266,6 +266,39 @@ public struct BodyPredicate: Codable, Sendable, Equatable {
 /// A captured JSON body, ready for path conditions: the parsed (redacted) document and what was
 /// redacted in it.
 struct BodyDocument {
+    /// What a captured body offers to path conditions.
+    enum Read {
+        case document(BodyDocument)
+        /// No JSON document: every condition fails with this reason.
+        case fails(String)
+        /// The body cannot be checked; `truncated` says whether a larger capture limit would help.
+        case undecided(String, truncated: Bool)
+    }
+
+    /// Parses a captured body for path conditions, or says why it cannot be used.
+    static func read(_ body: CapturedBody?) -> Read {
+        guard let body else { return .fails("no body") }
+        if body.encoding == .base64 { return .fails("body is binary (\(body.size) bytes)") }
+        if let withheld = body.withheld { return .undecided("body not stored: \(withheld)", truncated: false) }
+        if body.truncated {
+            let total = body.redactedSize ?? body.size
+            let note = body.redactedSize == nil ? "" : " after redaction"
+            return .undecided(
+                "body truncated: \(body.value.utf8.count) of \(total) bytes captured\(note)", truncated: true)
+        }
+        let contentType = body.contentType.map { " (Content-Type: \($0))" } ?? ""
+        if let redactions = body.redactions, redactions.contains(where: { $0.path == nil }) {
+            return .fails("body is not JSON\(contentType)")
+        }
+        do {
+            return .document(BodyDocument(value: try JSONValue.parse(body.value), redactions: body.redactions ?? []))
+        } catch let error as JSONParseError where error.exceedsLimits {
+            return .undecided("body is JSON this server cannot read: \(error.message)", truncated: false)
+        } catch {
+            return .fails("body is not JSON: \(error)\(contentType)")
+        }
+    }
+
     let value: JSONValue
     /// Normalized paths of redacted nodes, as UTF-8 so names compare by Unicode scalars.
     private let redacted: [[UInt8]: String]
@@ -380,30 +413,12 @@ final class BodyConditionEvaluator {
 
     /// Evaluates every condition on `row`'s body.
     func outcome(of row: RequestTrace) throws -> RowOutcome {
-        guard let body = row.requestBody else { return .fails(conditions.map { "\($0.predicate.label) (no body)" }) }
-        if body.encoding == .base64 {
-            return .fails(conditions.map { "\($0.predicate.label) (body is binary (\(body.size) bytes))" })
+        let document: BodyDocument
+        switch BodyDocument.read(row.requestBody) {
+        case .document(let read): document = read
+        case .fails(let reason): return .fails(conditions.map { "\($0.predicate.label) (\(reason))" })
+        case .undecided(let reason, let truncated): return .undecided(reason, truncated: truncated)
         }
-        if let withheld = body.withheld { return .undecided("body not stored: \(withheld)", truncated: false) }
-        if body.truncated {
-            let total = body.redactedSize ?? body.size
-            let note = body.redactedSize == nil ? "" : " after redaction"
-            return .undecided(
-                "body truncated: \(body.value.utf8.count) of \(total) bytes captured\(note)", truncated: true)
-        }
-        let contentType = body.contentType.map { " (Content-Type: \($0))" } ?? ""
-        if let redactions = body.redactions, redactions.contains(where: { $0.path == nil }) {
-            return .fails(conditions.map { "\($0.predicate.label) (body is not JSON\(contentType))" })
-        }
-        let value: JSONValue
-        do {
-            value = try JSONValue.parse(body.value)
-        } catch let error as JSONParseError where error.exceedsLimits {
-            return .undecided("body is JSON this server cannot read: \(error.message)", truncated: false)
-        } catch {
-            return .fails(conditions.map { "\($0.predicate.label) (body is not JSON: \(error)\(contentType))" })
-        }
-        let document = BodyDocument(value: value, redactions: body.redactions ?? [])
         var failed: [String] = []
         for (index, condition) in conditions.enumerated() {
             if let reason = try failure(of: condition, index: index, in: document) {

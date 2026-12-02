@@ -59,13 +59,18 @@ public struct CapturedHeader: Codable, Sendable, Equatable {
             }
             return CapturedHeader(name: lowered, value: nil, redacted: true, cookieNames: names)
         }
+        let (scheme, credential) = schemeAndCredential(name: lowered, value: value)
+        return CapturedHeader(
+            name: lowered, value: nil, redacted: true, scheme: scheme, fingerprint: fingerprint(of: credential))
+    }
+
+    /// The auth scheme and the credential after it, for a header that carries a scheme
+    /// (`Authorization: Bearer abc`); otherwise no scheme and the whole trimmed value.
+    static func schemeAndCredential(name: String, value: String) -> (scheme: String?, credential: String) {
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         let parts = trimmed.split(separator: " ", maxSplits: 1)
-        let hasScheme = parts.count == 2 && schemeHeaders.contains(CredentialNames.normalize(lowered))
-        let credential = hasScheme ? parts[1].trimmingCharacters(in: .whitespaces) : trimmed
-        return CapturedHeader(
-            name: lowered, value: nil, redacted: true, scheme: hasScheme ? String(parts[0]) : nil,
-            fingerprint: fingerprint(of: credential))
+        guard parts.count == 2, schemeHeaders.contains(CredentialNames.normalize(name)) else { return (nil, trimmed) }
+        return (String(parts[0]), parts[1].trimmingCharacters(in: .whitespaces))
     }
 
     /// The fingerprint ``capture(name:value:)`` stores for `credential`.

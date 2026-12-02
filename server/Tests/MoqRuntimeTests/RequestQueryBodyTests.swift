@@ -461,7 +461,7 @@ struct RequestQueryBodyTests {
                     path: "$", quantifier: .any, present: true, equals: .null, oneOf: [.null], contains: "c",
                     startsWith: "s", endsWith: "e", matchesRegex: "r", gt: .null, gte: .null, lt: .null, lte: .null,
                     type: .string, length: 1, fingerprintOf: "f", ignoreCase: true)
-            ])
+            ], distinct: ["query:a"], increasing: ["claim:iat"])
         let json = try JSONValue.parse(try JSONEncoder().encode(query))
         #expect(RequestQuery.unknownField(in: json) == nil)
         guard case .object(let object) = json else {

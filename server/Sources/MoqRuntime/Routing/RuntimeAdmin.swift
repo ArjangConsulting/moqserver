@@ -52,7 +52,7 @@ extension AdminHandler {
         }
         let result: RequestQueryResult
         do {
-            result = try query.evaluate(rows)
+            result = try query.evaluate(rows, credentialNames: credentialNames.current)
         } catch let error as RequestQueryError {
             throw Abort(.badRequest, reason: error.description)
         }
@@ -76,7 +76,9 @@ extension AdminHandler {
         if parsed.hadDuplicateNames {
             throw Abort(.badRequest, reason: "A request query must not repeat a field")
         }
-        if let error = RequestQuery.unknownField(in: parsed.value) ?? RequestQuery.bodyOperandError(in: parsed.value) {
+        if let error = RequestQuery.unknownField(in: parsed.value) ?? RequestQuery.bodyOperandError(in: parsed.value)
+            ?? RequestQuery.comparisonTypeError(in: parsed.value)
+        {
             throw Abort(.badRequest, reason: error.description)
         }
         let decoded: RequestQuery

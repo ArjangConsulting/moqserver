@@ -48,12 +48,17 @@ public struct RequestQuery: Codable, Sendable, Equatable {
     public var includeUnattributed: Bool?
     /// Conditions on the JSON request body. Needs `serve --capture-request-bodies <bytes>`.
     public var body: [BodyPredicate]?
+    /// Keys such as `header:Authorization` on which the matched rows must all differ.
+    public var distinct: [String]?
+    /// Keys such as `body:$.sequence` whose value must increase from each matched row to the next.
+    public var increasing: [String]?
 
     public init(
         endpoint: String? = nil, method: String? = nil, path: String? = nil, since: Double? = nil,
         rejected: Bool? = nil, unmatched: Bool? = nil, headers: [HeaderPredicate]? = nil,
         query: [QueryPredicate]? = nil, claims: [String: String]? = nil, times: Int? = nil, scope: Scope? = nil,
-        includeUnattributed: Bool? = nil, body: [BodyPredicate]? = nil
+        includeUnattributed: Bool? = nil, body: [BodyPredicate]? = nil, distinct: [String]? = nil,
+        increasing: [String]? = nil
     ) {
         self.endpoint = endpoint
         self.method = method
@@ -68,12 +73,14 @@ public struct RequestQuery: Codable, Sendable, Equatable {
         self.scope = scope
         self.includeUnattributed = includeUnattributed
         self.body = body
+        self.distinct = distinct
+        self.increasing = increasing
     }
 
     /// Every field a request query may carry, in wire spelling.
     static let fieldNames = [
         "endpoint", "method", "path", "since", "rejected", "unmatched", "headers", "query", "claims", "times", "scope",
-        "includeUnattributed", "body",
+        "includeUnattributed", "body", "distinct", "increasing",
     ]
 }
 
@@ -174,6 +181,8 @@ public struct RequestQueryResult: Codable, Sendable {
     /// Up to 10 candidates whose body conditions could not be checked (a truncated or withheld body,
     /// or JSON beyond the server's limits), oldest first. While any exist, a query with ``RequestQuery/times`` is not ok.
     public let undecided: [RequestQueryUndecided]
+    /// The `distinct` and `increasing` keys that did not hold over the matched rows.
+    public let failedComparisons: [RequestQueryFailedComparison]
     /// Session-less rows with no token claims, when the query filtered by claims.
     public let unattributed: [RequestTrace]
     /// A readable verdict, suitable as an assertion failure message.
@@ -209,6 +218,8 @@ public enum RequestQueryError: Error, Equatable, CustomStringConvertible {
     case bodyComparesRedactedValue(index: Int, path: String)
     case bodyQueryTooExpensive(index: Int)
     case bodyRegexTooSlow(index: Int, pattern: String)
+    /// A `distinct` or `increasing` key or list that cannot be answered; the message is complete.
+    case invalidComparison(String)
 
     public var description: String {
         switch self {
@@ -267,6 +278,8 @@ public enum RequestQueryError: Error, Equatable, CustomStringConvertible {
         case .bodyComparesRedactedValue(let index, let path):
             return
                 "body[\(index)]: \(path) holds a redacted credential and its value is not compared; use present or fingerprintOf on the credential's own path, or exempt its name under redact.except"
+        case .invalidComparison(let message):
+            return message
         case .bodyRegexTooSlow(let index, let pattern):
             return
                 "body[\(index)].matchesRegex '\(pattern)' took longer than the server allows on the recorded bodies; use a simpler pattern"
@@ -355,9 +368,36 @@ extension RequestQuery {
         for (index, predicate) in bodyConditions.enumerated() {
             try predicate.validate(index: index, credentialNames: credentialNames)
         }
+        let comparisons = try RowComparisons(distinct: distinct, increasing: increasing)
+        try comparisons.refuseUnorderedKeys(credentialNames)
+        if let check = comparisons.firstCheck, let times, times < 2 {
+            throw RequestQueryError.invalidComparison(
+                "\(check.rawValue) compares matched requests with each other; times must be 2 or more, or omitted")
+        }
         if !(headers ?? []).isEmpty, !headerCaptureEnabled { throw RequestQueryError.headerCaptureDisabled }
         if !(query ?? []).isEmpty, !queryCaptureEnabled { throw RequestQueryError.queryCaptureDisabled }
         if !bodyConditions.isEmpty, !bodyCaptureEnabled { throw RequestQueryError.bodyCaptureDisabled }
+        if comparisons.needsHeaders, !headerCaptureEnabled { throw RequestQueryError.headerCaptureDisabled }
+        if comparisons.needsQuery, !queryCaptureEnabled { throw RequestQueryError.queryCaptureDisabled }
+        if comparisons.needsBodies, !bodyCaptureEnabled { throw RequestQueryError.bodyCaptureDisabled }
+    }
+
+    /// A `distinct` or `increasing` field in `json`, the query as sent, that is not an array of strings.
+    static func comparisonTypeError(in json: JSONValue) -> RequestQueryError? {
+        guard case .object(let object) = json else { return nil }
+        for check in [RowComparisonCheck.distinct.rawValue, RowComparisonCheck.increasing.rawValue] {
+            switch object[check] {
+            case nil, .null?:
+                continue
+            case .array(let keys)?
+            where !keys.isEmpty && keys.allSatisfy({ if case .string = $0 { true } else { false } }):
+                continue
+            default:
+                return .invalidComparison(
+                    "\(check) must be a non-empty array of keys such as \"header:Authorization\"")
+            }
+        }
+        return nil
     }
 
     /// This query with its body operands taken from `json`, the query as sent; see
@@ -455,11 +495,12 @@ extension RequestQuery {
     ///
     /// - Throws: ``RequestQueryError`` when a body condition cannot be answered on a recorded body:
     ///   it would compare a redacted credential, or needs more work than the server allows.
-    func evaluate(_ rows: [RequestTrace]) throws -> RequestQueryResult {
+    func evaluate(_ rows: [RequestTrace], credentialNames: CredentialNames = .builtIn) throws -> RequestQueryResult {
         let candidates = rows.filter(isCandidate)
         let filtersClaims = !(claims ?? [:]).isEmpty
         let countsUnattributed = scope == .sessionless && filtersClaims && includeUnattributed == true
         let bodyConditions = try BodyConditionEvaluator(body ?? [])
+        let comparisons = try RowComparisons(distinct: distinct, increasing: increasing)
         var matched: [RequestTrace] = []
         var unattributed: [RequestTrace] = []
         var nearMisses: [RequestQueryNearMiss] = []
@@ -495,13 +536,18 @@ extension RequestQuery {
                 nearMisses.append(RequestQueryNearMiss(request: row, failed: failed))
             }
         }
-        let ok = times.map { matched.count == $0 && undecidedCount == 0 } ?? !matched.isEmpty
+        let failedComparisons = try comparisons.failures(over: matched, credentialNames: credentialNames)
+        let countHolds = times.map { matched.count == $0 } ?? (matched.count >= (comparisons.isEmpty ? 1 : 2))
+        let blockedByUndecided = (times != nil || !comparisons.isEmpty) && undecidedCount > 0
+        let ok = countHolds && !blockedByUndecided && failedComparisons.isEmpty
         return RequestQueryResult(
             ok: ok, count: matched.count, expected: times, matched: matched, nearMisses: nearMisses,
-            undecided: undecided, unattributed: filtersClaims && scope == .sessionless ? unattributed : [],
+            undecided: undecided, failedComparisons: failedComparisons,
+            unattributed: filtersClaims && scope == .sessionless ? unattributed : [],
             message: message(
                 ok: ok, matched: matched, nearMisses: nearMisses,
-                undecided: (undecided, undecidedCount, largestUndecided), unattributed: unattributed))
+                undecided: (undecided, undecidedCount, largestUndecided), comparisons: comparisons,
+                failedComparisons: failedComparisons, unattributed: unattributed))
     }
 
     private func isCandidate(_ row: RequestTrace) -> Bool {
@@ -578,7 +624,8 @@ extension RequestQuery {
 
     private func message(
         ok: Bool, matched: [RequestTrace], nearMisses: [RequestQueryNearMiss],
-        undecided: (rows: [RequestQueryUndecided], count: Int, largest: Int), unattributed: [RequestTrace]
+        undecided: (rows: [RequestQueryUndecided], count: Int, largest: Int), comparisons: RowComparisons,
+        failedComparisons: [RequestQueryFailedComparison], unattributed: [RequestTrace]
     ) -> String {
         let count = matched.count
         var subject = "request(s)"
@@ -595,9 +642,10 @@ extension RequestQuery {
         conditions += (query ?? []).map(\.label)
         conditions += (claims ?? [:]).sorted(by: { $0.key < $1.key }).map { "claim \($0.key)=\($0.value)" }
         conditions += (body ?? []).map(\.label)
+        conditions += comparisons.labels
         let matching = conditions.isEmpty ? "" : " matching [\(conditions.joined(separator: ", "))]"
         let window = since.map { " since \($0)" } ?? ""
-        let expectation = times.map { "exactly \($0)" } ?? "at least 1"
+        let expectation = times.map { "exactly \($0)" } ?? (comparisons.isEmpty ? "at least 1" : "at least 2")
 
         guard !ok else { return "Found \(count) \(subject)\(matching)\(window), expected \(expectation)." }
         var lines = ["Expected \(expectation) \(subject)\(matching)\(window), found \(count)."]
@@ -610,6 +658,17 @@ extension RequestQuery {
                 lines.append(
                     "Bodies were truncated: raise serve --capture-request-bodies to at least \(undecided.largest) bytes."
                 )
+            }
+        }
+        if !failedComparisons.isEmpty {
+            let broken = failedComparisons.map { "\($0.key) is not \($0.check)" }
+            lines[0].removeLast()
+            lines[0] += (lines[0].hasSuffix("found \(count)") ? ", but " : "; ") + broken.joined(separator: ", ") + "."
+            for check in [RowComparisonCheck.distinct.rawValue, RowComparisonCheck.increasing.rawValue] {
+                let failures = failedComparisons.filter { $0.check == check }
+                guard !failures.isEmpty else { continue }
+                lines.append("Not \(check):")
+                lines += failures.map { "  \($0.key): \($0.reason)" }
             }
         }
         if let times, count > times {

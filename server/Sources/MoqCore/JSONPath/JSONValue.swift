@@ -360,6 +360,14 @@ public struct JSONNumber: Sendable, CustomStringConvertible {
         return Int64((parts.negative ? "-" : "") + String(decoding: digits, as: UTF8.self))
     }
 
+    /// One spelling for each value, so equal numbers have equal text: `1`, `1.0` and `1e0` are all
+    /// `0.1e1`, zero is `0`. For grouping numbers by value.
+    public var canonicalText: String {
+        guard let parts = decomposed else { return text }
+        guard !parts.digits.isEmpty else { return "0" }
+        return (parts.negative ? "-" : "") + "0." + String(decoding: parts.digits, as: UTF8.self) + "e\(parts.exponent)"
+    }
+
     /// The nearest `Double`; infinite for a number beyond its range.
     public var doubleValue: Double { Double(text) ?? .nan }
 

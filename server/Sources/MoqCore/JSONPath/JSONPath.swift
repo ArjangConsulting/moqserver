@@ -82,6 +82,18 @@ public struct JSONPath: Sendable, Equatable, CustomStringConvertible {
         return names
     }
 
+    /// Whether the query selects at most one node: one name or index selector per segment, and no
+    /// descendant segments, e.g. `$.user.id` or `$['items'][0]`.
+    public var isSingular: Bool {
+        segments.allSatisfy { segment in
+            guard !segment.descendant, segment.selectors.count == 1 else { return false }
+            switch segment.selectors[0] {
+            case .name, .index: return true
+            default: return false
+            }
+        }
+    }
+
     /// Whether the query uses a filter selector `[?...]`.
     public var usesFilters: Bool {
         segments.contains { $0.selectors.contains { if case .filter = $0 { return true } else { return false } } }

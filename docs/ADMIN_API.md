@@ -325,7 +325,7 @@ before relying on them instead of probing each feature.
   "capabilities": [
     "request-headers", "request-rejections", "request-query", "limited-overrides", "request-query-parameters",
     "credential-name-lists", "request-bodies", "request-body-predicates", "request-body-redaction",
-    "request-query-strict-fields"
+    "request-query-strict-fields", "request-query-distinct", "request-query-increasing"
   ]
 }
 ```
@@ -349,6 +349,8 @@ source builds pinned to a commit, too. A server without this route predates all 
 | `request-body-predicates` | Request queries accept `body` conditions: JSONPath (RFC 9535) with filters and without function extensions, the body operators and quantifiers, and the `undecided` result list |
 | `request-body-redaction` | Captured bodies have credentials replaced with `[redacted]` and listed in `requestBody.redactions` with a fingerprint; JSON the server cannot read is `withheld` |
 | `request-query-strict-fields` | Request queries refuse unknown fields, at the top level and inside each predicate, with `400` |
+| `request-query-distinct` | Request queries accept `distinct`: keys on which the matched rows must all differ, reported in `failedComparisons` ([comparing matched requests](#comparing-matched-requests)) |
+| `request-query-increasing` | Request queries accept `increasing`: keys whose value must increase from each matched row to the next |
 
 Capability names are permanent. New behaviours add a name; a name disappears only with the
 behaviour it describes.
@@ -495,6 +497,8 @@ and Kotlin test clients and any script evaluate the same predicates the same way
 | `scope` | `"session"` \| `"sessionless"` | `sessionless` (needs `X-Mock-Session`): global rows recorded since that session was created, i.e. requests that reached the server without a valid session while the test ran |
 | `includeUnattributed` | `boolean` | With `sessionless` and `claims`: also count session-less rows that carry no token claims |
 | `body` | `BodyPredicate[]` | Conditions on the JSON request body, see [body conditions](#body-conditions); needs `serve --capture-request-bodies <bytes>` (`409` otherwise) |
+| `distinct` | `string[]` | Keys on which the matched rows must all differ, e.g. `["header:Authorization"]`; see [comparing matched requests](#comparing-matched-requests) |
+| `increasing` | `string[]` | Keys whose value must increase from each matched row to the next, e.g. `["body:$.sequence"]` |
 
 The query is read as JSON whatever its `Content-Type`. A field this server does not define, a field
 sent twice, or a mistyped operand is refused with `400` naming it (`body[0]: unknown field 'equal'.
@@ -524,10 +528,11 @@ records the route (`POST /graphql`). `method` must be an HTTP method and `path` 
 Rows are first narrowed by `scope`, `since`, `endpoint`, `method` and `path`; candidates that then
 fail `rejected`, `unmatched`, `headers`, `query`, `claims` or `body` are reported as near misses. The
 response is `{ok, count, expected, matched, nearMisses: [{request, failed}], undecided: [{request,
-reason}], unattributed, message}`: `matched` is oldest first (compare a retry's token with the first
-call's), `nearMisses` holds up to 10 rows with the labels of the predicates they failed, `undecided`
-up to 10 rows whose body conditions could not be checked (see below), and `message` is a readable
-verdict to use as an assertion failure message.
+reason}], failedComparisons: [{check, key, reason, requests}], unattributed, message}`: `matched` is
+oldest first, `nearMisses` holds up to 10 rows with the labels of the predicates they failed,
+`undecided` up to 10 rows whose body conditions could not be checked (see below),
+`failedComparisons` the `distinct` and `increasing` keys that did not hold, and `message` is a
+readable verdict to use as an assertion failure message.
 
 ```sh
 # GET /v1/me was called exactly once with a Bearer token whose sub is u1
@@ -631,6 +636,69 @@ arrays are summarized, redacted values print as `<redacted>`).
 Limits: at most 16 conditions per query, paths and patterns up to 1024 characters. A path that needs
 more work or recursion than the server allows on the recorded bodies, or regular expressions that
 take more than a second in total, make the query a `400`.
+
+#### Comparing matched requests
+
+`distinct` and `increasing` compare the matched rows with each other, after every other filter and
+predicate. The driving case: an endpoint answers 401 once, the app refreshes its token and retries,
+and the test proves the retry carried another credential.
+
+```json
+{ "endpoint": "GET /v1/me", "times": 2, "distinct": ["header:Authorization"] }
+```
+
+| Key | Reads | Needs |
+|---|---|---|
+| `header:<name>` | the captured header (name case-insensitive) | `serve --capture-request-headers` |
+| `query:<name>` | the captured query parameter | `serve --capture-request-query` |
+| `claim:<name>` | the claim the `jwt-claims` add-on recorded; list it under [`trace_claims`](ADDONS.md#jwt-claims) | the add-on |
+| `body:<path>` | one JSON body value, by a path of names and indexes only (`$.user.id`) | `serve --capture-request-bodies <bytes>` |
+
+A credential header or parameter, or a redacted body value, compares by its recorded fingerprint, so
+no raw credential is needed. For `Authorization` the fingerprint is of the credential after the
+scheme, so the same token under another scheme is the same value. `header:Cookie` cannot be
+compared (`400`: only cookie names are stored), and a key is at most 1024 characters. Numbers
+redacted on one row and stored on another compare by fingerprint of their spelling, so `1234` and
+`1234.0` then differ.
+
+- **`distinct`**: no two matched rows share a value, per key and whatever their order (A, B, A fails).
+  Each key is checked on its own: `["header:Authorization", "claim:sub"]` fails a token refresh by
+  the same user, because `sub` repeats; use the header or `claim:jti`.
+- **`increasing`**: each row's value is strictly greater than the previous row's, in the order the
+  server finished answering. A variant delay can reorder concurrent requests, so use it for
+  sequential requests such as a retry. Header, query and claim values must be exact JSON numbers
+  (`10` comes after `9`; `007`, `+5` and dates fail); body values must be all numbers or all strings
+  (strings by Unicode scalar, so `"10"` sorts before `"9"`). A key that is a credential is refused
+  (`400`): a fingerprint has no order. A value redacted for another reason, such as a JWT under a
+  name that is not a credential, fails the check and names the row (`#2 … holds a redacted value,
+  which has no order`). `claim:iat` has one-second resolution and often comes from a
+  fixture, so a correct refresh can tie and fail; prefer `distinct` on `header:Authorization` or
+  `claim:jti`.
+- **Every matched row must give exactly one value** per key. A row that sent no such header, sent it
+  twice, has no recorded claim, or whose body path selects an object, nothing, or a truncated or
+  withheld body, fails the check, named in the reason. Narrow the rows with other predicates first.
+  Session-less rows counted through `includeUnattributed` carry no claims, so a `claim:` key fails
+  on them.
+- **At least two rows**: with `times` omitted, `ok` needs two or more matched rows; `times` 0 or 1
+  with either check is refused (`400`). Prefer `times`: without it, a later duplicate can arrive after
+  the check passed.
+- `ok` also needs no `undecided` rows, with or without `times`.
+
+Each key that did not hold is listed in `failedComparisons` with up to 10 row ids, and `message`
+names the rows by their position in `matched`:
+
+```text
+Expected exactly 2 request(s) to GET /v1/me matching [distinct header:authorization], found 2, but header:authorization is not distinct.
+Not distinct:
+  header:authorization: #1 GET /v1/me → 401 and #2 GET /v1/me → 200 sent the same value (fingerprint 9f86d081884c7d65)
+```
+
+Keys are refused with `400` when malformed, when a body path can select several values, when a list
+is empty, repeats a key or has more than 8, and with `409` when the key's capture flag is off. A
+server without these checks refuses the fields as unknown (`400`) if it has
+`request-query-strict-fields`, and ignores them if it is older, so scripts check
+`GET /_admin/version` for `request-query-distinct` or `request-query-increasing` first; the Swift
+and Kotlin clients do.
 
 #### Body capture
 

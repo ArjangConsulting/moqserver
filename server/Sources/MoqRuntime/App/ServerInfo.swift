@@ -54,4 +54,10 @@ public enum ServerCapability: String, CaseIterable, Sendable {
     case requestBodyRedaction = "request-body-redaction"
     /// Request queries refuse unknown fields, at the top level and inside each predicate, with `400`.
     case requestQueryStrictFields = "request-query-strict-fields"
+    /// Request queries accept `distinct`: keys on which the matched rows must all differ, with the
+    /// `failedComparisons` result field.
+    case requestQueryDistinct = "request-query-distinct"
+    /// Request queries accept `increasing`: keys whose value must increase from each matched row to
+    /// the next.
+    case requestQueryIncreasing = "request-query-increasing"
 }
