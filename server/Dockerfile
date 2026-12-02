@@ -2,7 +2,7 @@
 # The Swift version matches CI and release builds (swift-actions/setup-swift 6.2.4).
 
 # Build stage
-FROM swift:6.4.2-jammy@sha256:18a1cdd3e55ee32b0b3e1a15f12a4e1320b67544e542ed96c907629e5e434144 AS builder
+FROM swift:6.4.3-jammy@sha256:a76121ceda0315af40b7c15e71a8447248a318787b0d8b41b212a2812279542f AS builder
 WORKDIR /app
 COPY Package.swift Package.resolved ./
 RUN swift package resolve
@@ -15,7 +15,7 @@ RUN if [ -n "$MOQSERVER_VERSION" ]; then scripts/stamp-build-info.sh "$MOQSERVER
 RUN swift build -c release --product moqserver --static-swift-stdlib
 
 # Runtime stage
-FROM ubuntu:jammy@sha256:74b12b11ffa550fba1929ad4d8d16533c34f6612728469671afba1b03b66881c
+FROM ubuntu:jammy@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
