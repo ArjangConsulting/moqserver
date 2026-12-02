@@ -190,6 +190,59 @@ final class MoqClientAssertionsTests: XCTestCase {
         XCTAssertEqual(older.undecided, [])
     }
 
+    private static let comparisonCapable = Data(
+        #"{"version":null,"commit":null,"capabilities":["request-query-distinct","request-query-increasing"]}"#.utf8)
+
+    func testComparisonsEncodeKeysAsStringsAndCheckBothCapabilitiesInOneCall() throws {
+        QueryStub.responses = [Self.comparisonCapable, QueryStub.passing, QueryStub.passing]
+        let moq = client()
+        try moq.assertRequest(
+            endpoint: "GET /v1/me", times: 2, distinct: [.header("Authorization"), .body("$.id")],
+            increasing: [.claim("iat")])
+        try moq.assertRequest(endpoint: "GET /v1/me", distinct: [.query("page")])
+        XCTAssertEqual(QueryStub.paths, ["/_admin/version", "/_admin/requests/query", "/_admin/requests/query"])
+        let sent = try XCTUnwrap(QueryStub.bodies.first)
+        XCTAssertEqual(sent["distinct"] as? [String], ["header:Authorization", "body:$.id"])
+        XCTAssertEqual(sent["increasing"] as? [String], ["claim:iat"])
+        XCTAssertNil(QueryStub.bodies.last?["increasing"])
+    }
+
+    func testAFailedComparisonThrowsWithoutWaitingForTheTimeout() throws {
+        let failing = Data(
+            """
+            {"ok":false,"count":2,"expected":2,"matched":[],"nearMisses":[],"unattributed":[],"message":"not distinct",
+             "failedComparisons":[{"check":"distinct","key":"header:authorization","reason":"#1 and #2 sent the same value",
+               "requests":["1","2"]}]}
+            """.utf8)
+        QueryStub.responses = [Self.comparisonCapable, failing, QueryStub.passing]
+        XCTAssertThrowsError(
+            try client().assertRequest(
+                endpoint: "GET /v1/me", times: 2, distinct: [.header("Authorization")], timeout: 5)
+        ) { error in
+            let failure = error as? MoqRequestAssertionError
+            XCTAssertEqual(failure?.result.failedComparisons.first?.key, "header:authorization")
+            XCTAssertEqual(failure?.result.failedComparisons.first?.requests, ["1", "2"])
+        }
+        XCTAssertEqual(QueryStub.paths, ["/_admin/version", "/_admin/requests/query"])
+        let older = try JSONDecoder().decode(MoqRequestQueryResult.self, from: QueryStub.passing)
+        XCTAssertEqual(older.failedComparisons, [])
+    }
+
+    func testComparisonsFailOnAServerWithoutThem() {
+        QueryStub.responses = [Self.bodyCapable]
+        XCTAssertThrowsError(try client().assertRequest(distinct: [.claim("jti")])) { error in
+            XCTAssertEqual((error as? MoqMissingCapabilitiesError)?.missing, ["request-query-distinct"])
+        }
+    }
+
+    func testAsyncComparisonsCheckTheCapability() async throws {
+        QueryStub.responses = [Self.comparisonCapable, QueryStub.passing]
+        let calls = try await client().asyncClient.assertRequest(
+            endpoint: "GET /v1/me", times: 2, distinct: [.header("Authorization")])
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(QueryStub.paths, ["/_admin/version", "/_admin/requests/query"])
+    }
+
     func testRecordDecodesHeadersAndRejection() throws {
         QueryStub.responses = [QueryStub.failing]
         let rejected = try client().rejectedRequests()

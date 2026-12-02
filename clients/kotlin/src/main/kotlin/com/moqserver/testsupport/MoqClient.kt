@@ -187,13 +187,14 @@ public class MoqClient(
 
     /**
      * Asks the server to evaluate [query] over this client's request history. A query with body
-     * expectations first checks, once per client, that the server supports them: an older server would
-     * ignore them and count every request.
+     * expectations or comparisons first checks, once per client, that the server supports them: an
+     * older server would ignore them and count every request.
      */
     public fun query(query: MoqRequestQuery): MoqRequestQueryResult {
-        if (query.body.isNotEmpty() && BODY_PREDICATES !in confirmedCapabilities) {
-            requireCapabilities(BODY_PREDICATES)
-            confirmedCapabilities.add(BODY_PREDICATES)
+        val missing = query.requiredCapabilities.filter { it !in confirmedCapabilities }
+        if (missing.isNotEmpty()) {
+            requireCapabilities(*missing.toTypedArray())
+            confirmedCapabilities.addAll(missing)
         }
         return json.decodeFromString(
             MoqRequestQueryResult.serializer(),
@@ -218,23 +219,23 @@ public class MoqClient(
             val result = query(query)
             if (result.ok) return result
             val remaining = (deadline - System.nanoTime()) / NANOS_PER_MILLI
-            if (remaining <= 0) throw MoqRequestAssertionException(result)
+            if (remaining <= 0 || result.failedComparisons.isNotEmpty()) throw MoqRequestAssertionException(result)
             Thread.sleep(minOf(ASSERT_RETRY_MILLIS, remaining))
         }
     }
 
     /**
      * Asserts that [endpoint] (e.g. `GET /v1/me`) was called [times] times (at least once when
-     * `null`) with every header, query, body and claim expectation holding, and returns those calls oldest
-     * first. Without [endpoint] it counts requests to any path, so `assertRequest(timeoutMillis = 5_000)`
+     * `null`, at least twice with [distinct] or [increasing]) with every header, query, body and claim
+     * expectation and every comparison across the calls holding, and returns those calls oldest first.
+     * A failed comparison throws at once, since recorded calls never change. Without [endpoint] it counts requests to any path, so `assertRequest(timeoutMillis = 5_000)`
      * checks that the app reached this session at all. [timeoutMillis] waits for calls the app hasn't
      * made yet. [query] needs the server to run with `--capture-request-query`.
      *
      * ```kotlin
-     * val calls = client.assertRequest(
+     * client.assertRequest(
      *     "GET /v1/me", times = 2, headers = listOf(MoqHeaderExpectation.Scheme("Authorization", "Bearer")),
-     *     claims = mapOf("sub" to uid))
-     * assertTrue(calls[0].claims.getValue("iat").toLong() < calls[1].claims.getValue("iat").toLong())
+     *     claims = mapOf("sub" to uid), distinct = listOf(MoqRequestKey.Header("Authorization")))
      * client.assertRequest("GET /v1/items", query = listOf(MoqQueryExpectation.Equals("status", "done")))
      * client.assertRequest("POST /v1/events", times = 1, body = listOf(MoqBodyExpectation.equalTo("$.type", "purchase")))
      * ```
@@ -251,10 +252,12 @@ public class MoqClient(
         timeoutMillis: Long = 0,
         query: List<MoqQueryExpectation> = emptyList(),
         body: List<MoqBodyExpectation> = emptyList(),
+        distinct: List<MoqRequestKey> = emptyList(),
+        increasing: List<MoqRequestKey> = emptyList(),
     ): List<MoqRequestRecord> {
         val request = MoqRequestQuery(
             endpoint = endpoint, since = since, headers = headers, claims = claims, times = times, query = query,
-            body = body,
+            body = body, distinct = distinct, increasing = increasing,
         )
         return assertQuery(request, timeoutMillis).matched
     }
@@ -369,7 +372,6 @@ public class MoqClient(
         const val READY_PROBE_MILLIS = 2_000
         const val READY_RETRY_MILLIS = 200L
         const val ASSERT_RETRY_MILLIS = 100L
-        const val BODY_PREDICATES = "request-body-predicates"
 
         val json = Json { ignoreUnknownKeys = true }
 

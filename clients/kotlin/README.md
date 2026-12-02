@@ -68,13 +68,13 @@ claims come from the `jwt-claims` add-on. Without an endpoint, `assertRequest` c
 path.
 
 ```kotlin
-// GET /v1/me was called twice with this user's Bearer token, the retry with a newer token.
-val calls = session.assertRequest(
+// GET /v1/me was called twice with this user's Bearer token, and the retry sent a different token.
+session.assertRequest(
     "GET /v1/me", times = 2,
     headers = listOf(MoqHeaderExpectation.Scheme("Authorization", "Bearer")),
     claims = mapOf("sub" to uid),
+    distinct = listOf(MoqRequestKey.Header("Authorization")),
 )
-assertTrue(calls[0].claims.getValue("iat").toLong() < calls[1].claims.getValue("iat").toLong())
 
 // No Authorization header on the content call.
 session.assertRequest("GET /content/{id}", headers = listOf(MoqHeaderExpectation.Absent("Authorization")))
@@ -117,6 +117,18 @@ check with `times` fails; for truncated bodies, raise `--capture-request-bodies`
 `times = null` means at least once. `timeoutMillis` re-checks until the app has made the call.
 Without `--require-session`, the session check covers global requests recorded after the session
 was created, so app start-up traffic before `createSession()` doesn't count.
+
+`distinct` and `increasing` compare the matched requests with each other:
+`distinct = listOf(MoqRequestKey.Header("Authorization"))` proves no two requests sent the same token
+(compared by fingerprint), and `increasing = listOf(MoqRequestKey.Body("$.sequence"))` that a value
+went up from each request to the next. Keys are `Header`, `Query`, `Claim` (listed under the
+add-on's `trace_claims`) and `Body` (a path of names and indexes). Every matched request must carry
+exactly one value for each key, at least two requests must match, and `times` 0 or 1 is refused;
+prefer giving `times`, since without it a later duplicate can arrive after the check passed.
+`increasing` follows the order the server finished answering, so use it for sequential requests,
+and prefer `distinct` over `increasing` on `iat`, whose one-second resolution can tie. A failed
+comparison throws at once instead of waiting for `timeoutMillis`; the client checks the
+`request-query-distinct` and `request-query-increasing` capabilities once.
 
 To test a retry, fail only the next call in this session:
 

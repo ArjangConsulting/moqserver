@@ -77,7 +77,19 @@ public data class MoqRequestQuery(
     val query: List<MoqQueryExpectation> = emptyList(),
     /** Conditions on the JSON request body; see [MoqBodyExpectation]. */
     val body: List<MoqBodyExpectation> = emptyList(),
+    /** Keys on which the matched requests must all differ; see [MoqRequestKey]. */
+    val distinct: List<MoqRequestKey> = emptyList(),
+    /** Keys whose value must increase from each matched request to the next. */
+    val increasing: List<MoqRequestKey> = emptyList(),
 ) {
+    /** The server capabilities this query relies on beyond `request-query`. */
+    internal val requiredCapabilities: List<String>
+        get() = buildList {
+            if (body.isNotEmpty()) add("request-body-predicates")
+            if (distinct.isNotEmpty()) add("request-query-distinct")
+            if (increasing.isNotEmpty()) add("request-query-increasing")
+        }
+
     public enum class Scope {
         /** This client's history: its session's, or the global one without a session. */
         @SerialName("session")
@@ -98,6 +110,8 @@ public data class MoqRequestQuery(
             claims = claims.takeIf { it.isNotEmpty() }, times = times, scope = scope,
             includeUnattributed = includeUnattributed, query = query.takeIf { it.isNotEmpty() }?.map(::wire),
             body = body.takeIf { it.isNotEmpty() }?.map { it.wire() },
+            distinct = distinct.takeIf { it.isNotEmpty() }?.map { it.wire },
+            increasing = increasing.takeIf { it.isNotEmpty() }?.map { it.wire },
         )
 
     private fun wire(expectation: MoqHeaderExpectation): HeaderPredicateWire =
@@ -135,6 +149,8 @@ internal data class RequestQueryWire(
     val includeUnattributed: Boolean? = null,
     val query: List<QueryPredicateWire>? = null,
     val body: List<BodyPredicateWire>? = null,
+    val distinct: List<String>? = null,
+    val increasing: List<String>? = null,
 )
 
 @Serializable
@@ -194,6 +210,8 @@ public data class MoqRequestQueryResult(
      * `serve --capture-request-bodies`. Empty from an older server.
      */
     val undecided: List<MoqRequestUndecided> = emptyList(),
+    /** The `distinct` and `increasing` keys that did not hold. Empty from an older server. */
+    val failedComparisons: List<MoqFailedComparison> = emptyList(),
 )
 
 /** Thrown by the `assert…` request checks; the message is the server's verdict. */

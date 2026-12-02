@@ -317,6 +317,71 @@ class MoqClientAssertionsTest {
             assertEquals(listOf("/_admin/version", "/_admin/requests/query"), sent.map { it.path })
         }
 
+    private val comparisonCapable =
+        """{"version":null,"commit":null,"capabilities":["request-query-distinct","request-query-increasing"]}"""
+
+    @Test
+    fun `comparisons encode keys as strings and check both capabilities in one call`() {
+        responses += comparisonCapable
+        responses += passing
+        responses += passing
+        val client = MoqClient(baseUrl)
+        client.assertRequest(
+            "GET /v1/me", times = 2,
+            distinct = listOf(MoqRequestKey.Header("Authorization"), MoqRequestKey.Body("$.id")),
+            increasing = listOf(MoqRequestKey.Claim("iat")),
+        )
+        client.assertRequest("GET /v1/me", distinct = listOf(MoqRequestKey.Query("page")))
+        assertEquals(listOf("/_admin/version", "/_admin/requests/query", "/_admin/requests/query"), sent.map { it.path })
+        assertEquals(Json.parseToJsonElement("""["header:Authorization","body:$.id"]"""), body(1)["distinct"])
+        assertEquals(Json.parseToJsonElement("""["claim:iat"]"""), body(1)["increasing"])
+        assertFalse(body(2).containsKey("increasing"))
+    }
+
+    @Test
+    fun `a failed comparison throws without waiting for the timeout`() {
+        responses += comparisonCapable
+        responses +=
+            """
+            {"ok":false,"count":2,"expected":2,"message":"not distinct",
+             "failedComparisons":[{"check":"distinct","key":"header:authorization","reason":"same value","requests":["1","2"]}]}
+            """.trimIndent()
+        responses += passing
+        val error =
+            assertFailsWith<MoqRequestAssertionException> {
+                MoqClient(baseUrl).assertRequest(
+                    "GET /v1/me", times = 2, timeoutMillis = 5_000,
+                    distinct = listOf(MoqRequestKey.Header("Authorization")),
+                )
+            }
+        assertEquals(listOf("1", "2"), error.result.failedComparisons.single().requests)
+        assertEquals(listOf("/_admin/version", "/_admin/requests/query"), sent.map { it.path })
+        responses += passing
+        assertEquals(emptyList(), MoqClient(baseUrl).query(MoqRequestQuery()).failedComparisons)
+    }
+
+    @Test
+    fun `comparisons fail on a server without them`() {
+        responses += """{"version":"1.0.0","commit":"abc","capabilities":["request-query"]}"""
+        val error =
+            assertFailsWith<MoqMissingCapabilitiesException> {
+                MoqClient(baseUrl).assertRequest(increasing = listOf(MoqRequestKey.Claim("iat")))
+            }
+        assertEquals(listOf("request-query-increasing"), error.missing)
+    }
+
+    @Test
+    fun `suspending comparisons check the capability`() =
+        runBlocking {
+            responses += comparisonCapable
+            responses += passing
+            val calls =
+                MoqClient(baseUrl).suspending.assertRequest(
+                    "GET /v1/me", times = 2, distinct = listOf(MoqRequestKey.Header("Authorization")),
+                )
+            assertEquals(2, calls.size)
+        }
+
     @Test
     fun `suspending assertions mirror the blocking ones`() =
         runBlocking {

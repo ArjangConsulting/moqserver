@@ -108,12 +108,17 @@ public struct MoqRequestQuery: Encodable, Equatable, Sendable {
     public var includeUnattributed: Bool?
     /// Conditions on the JSON request body; see ``MoqBodyExpectation``.
     public var body: [MoqBodyExpectation]?
+    /// Keys on which the matched requests must all differ; see ``MoqRequestKey``.
+    public var distinct: [MoqRequestKey]?
+    /// Keys whose value must increase from each matched request to the next.
+    public var increasing: [MoqRequestKey]?
 
     public init(
         endpoint: String? = nil, method: String? = nil, path: String? = nil, since: Double? = nil,
         rejected: Bool? = nil, unmatched: Bool? = nil, headers: [MoqHeaderExpectation]? = nil,
         query: [MoqQueryExpectation]? = nil, claims: [String: String]? = nil, times: Int? = nil, scope: Scope? = nil,
-        includeUnattributed: Bool? = nil, body: [MoqBodyExpectation]? = nil
+        includeUnattributed: Bool? = nil, body: [MoqBodyExpectation]? = nil, distinct: [MoqRequestKey]? = nil,
+        increasing: [MoqRequestKey]? = nil
     ) {
         self.endpoint = endpoint
         self.method = method
@@ -128,6 +133,17 @@ public struct MoqRequestQuery: Encodable, Equatable, Sendable {
         self.scope = scope
         self.includeUnattributed = includeUnattributed
         self.body = body
+        self.distinct = distinct
+        self.increasing = increasing
+    }
+
+    /// The server capabilities this query relies on beyond `request-query`.
+    var requiredCapabilities: [String] {
+        var capabilities: [String] = []
+        if !(body ?? []).isEmpty { capabilities.append(MoqClient.bodyPredicatesCapability) }
+        if !(distinct ?? []).isEmpty { capabilities.append("request-query-distinct") }
+        if !(increasing ?? []).isEmpty { capabilities.append("request-query-increasing") }
+        return capabilities
     }
 }
 
@@ -157,13 +173,15 @@ public struct MoqRequestQueryResult: Decodable, Equatable, Sendable {
     /// beyond the server's limits). While any exist, a check with `times` fails; for truncated
     /// bodies, raise `serve --capture-request-bodies`. Empty from a server without body expectations.
     public let undecided: [MoqRequestUndecided]
+    /// The `distinct` and `increasing` keys that did not hold. Empty from an older server.
+    public let failedComparisons: [MoqFailedComparison]
     /// Session-less requests with no token claims, when a session check filtered by claims.
     public let unattributed: [MoqRequestRecord]
     /// A readable verdict, used as the assertion failure message.
     public let message: String
 
     private enum CodingKeys: String, CodingKey {
-        case ok, count, expected, matched, nearMisses, undecided, unattributed, message
+        case ok, count, expected, matched, nearMisses, undecided, failedComparisons, unattributed, message
     }
 
     public init(from decoder: Decoder) throws {
@@ -174,6 +192,8 @@ public struct MoqRequestQueryResult: Decodable, Equatable, Sendable {
         matched = try container.decode([MoqRequestRecord].self, forKey: .matched)
         nearMisses = try container.decode([MoqRequestNearMiss].self, forKey: .nearMisses)
         undecided = try container.decodeIfPresent([MoqRequestUndecided].self, forKey: .undecided) ?? []
+        failedComparisons =
+            try container.decodeIfPresent([MoqFailedComparison].self, forKey: .failedComparisons) ?? []
         unattributed = try container.decode([MoqRequestRecord].self, forKey: .unattributed)
         message = try container.decode(String.self, forKey: .message)
     }
@@ -192,23 +212,26 @@ extension MoqClient {
 
     static func assertionQuery(
         endpoint: String?, times: Int?, headers: [MoqHeaderExpectation], query: [MoqQueryExpectation],
-        body: [MoqBodyExpectation] = [], claims: [String: String], since: Double?
+        body: [MoqBodyExpectation] = [], distinct: [MoqRequestKey] = [], increasing: [MoqRequestKey] = [],
+        claims: [String: String], since: Double?
     ) -> MoqRequestQuery {
         MoqRequestQuery(
             endpoint: endpoint, since: since, headers: headers.isEmpty ? nil : headers,
             query: query.isEmpty ? nil : query, claims: claims.isEmpty ? nil : claims, times: times,
-            body: body.isEmpty ? nil : body)
+            body: body.isEmpty ? nil : body, distinct: distinct.isEmpty ? nil : distinct,
+            increasing: increasing.isEmpty ? nil : increasing)
     }
 
     /// The capability a server needs to answer body expectations.
     static let bodyPredicatesCapability = "request-body-predicates"
 
-    /// Checks once per client, and its session clients, that the server answers body
-    /// expectations: an older server would ignore them and count every request.
-    func requireBodyPredicates() throws {
-        guard !capabilityCache.isConfirmed(Self.bodyPredicatesCapability) else { return }
-        try requireCapabilities(Self.bodyPredicatesCapability)
-        capabilityCache.confirm(Self.bodyPredicatesCapability)
+    /// Checks once per client, and its session clients, that the server supports what `query` relies
+    /// on: an older server would ignore body expectations or comparisons and count every request.
+    func requireCapabilities(for query: MoqRequestQuery) throws {
+        let missing = query.requiredCapabilities.filter { !capabilityCache.isConfirmed($0) }
+        guard !missing.isEmpty else { return }
+        try Self.check(missing, against: Result { try serverInfo() })
+        missing.forEach(capabilityCache.confirm)
     }
 
     static func sessionQuery(claims: [String: String], includeUnattributed: Bool, since: Double?) -> MoqRequestQuery {
@@ -218,9 +241,9 @@ extension MoqClient {
     }
 
     /// Asks the server to evaluate `query` over this client's request history. A query with body
-    /// expectations first checks, once, that the server supports them.
+    /// expectations or comparisons first checks, once, that the server supports them.
     public func query(_ query: MoqRequestQuery) throws -> MoqRequestQueryResult {
-        if !(query.body ?? []).isEmpty { try requireBodyPredicates() }
+        try requireCapabilities(for: query)
         return try Self.decode(
             MoqRequestQueryResult.self, from: send("POST", url: requestQueryURL, json: Self.json(query)))
     }
@@ -233,40 +256,45 @@ extension MoqClient {
     }
 
     /// Re-runs `query` until it passes or `timeout` elapses (`0` checks once), then throws
-    /// ``MoqRequestAssertionError`` with the server's verdict.
+    /// ``MoqRequestAssertionError`` with the server's verdict. A failed comparison is final, since
+    /// recorded requests never change, so it throws at once.
     func assertQuery(_ query: MoqRequestQuery, timeout: TimeInterval) throws -> MoqRequestQueryResult {
         let deadline = ProcessInfo.processInfo.systemUptime + max(0, timeout)
         while true {
             let result = try self.query(query)
             if result.ok { return result }
             let remaining = deadline - ProcessInfo.processInfo.systemUptime
-            guard remaining > 0 else { throw MoqRequestAssertionError(result: result) }
+            guard remaining > 0, result.failedComparisons.isEmpty else {
+                throw MoqRequestAssertionError(result: result)
+            }
             Thread.sleep(forTimeInterval: min(0.1, remaining))
         }
     }
 
     /// Asserts that `endpoint` (e.g. `GET /v1/me`) was called `times` times (at least once when
-    /// `nil`) with every header, query, body and claim expectation holding, and returns those calls
-    /// oldest first. Without `endpoint` it counts requests to any path, so `assertRequest(timeout: 5)` checks
+    /// `nil`, at least twice with `distinct` or `increasing`) with every header, query, body and claim
+    /// expectation holding and every comparison across the calls holding, and returns those calls
+    /// oldest first. A failed comparison throws at once, since recorded calls never change. Without `endpoint` it counts requests to any path, so `assertRequest(timeout: 5)` checks
     /// that the app reached this session at all. `timeout` waits for calls the app hasn't made yet.
     ///
     /// ```swift
-    /// let calls = try client.assertRequest(
-    ///     endpoint: "GET /v1/me", times: 2, headers: [.scheme("Authorization", "Bearer")], claims: ["sub": uid])
-    /// XCTAssertLessThan(Int(calls[0].claims["iat"] ?? "") ?? 0, Int(calls[1].claims["iat"] ?? "") ?? 0)
+    /// try client.assertRequest(
+    ///     endpoint: "GET /v1/me", times: 2, headers: [.scheme("Authorization", "Bearer")],
+    ///     distinct: [.header("Authorization")], claims: ["sub": uid])
     /// try client.assertRequest(endpoint: "GET /v1/items", query: [.equals("status", "done")])
     /// try client.assertRequest(endpoint: "POST /v1/events", times: 1, body: [.equals("$.type", "purchase")])
     /// ```
     @discardableResult
     public func assertRequest(
         endpoint: String? = nil, times: Int? = nil, headers: [MoqHeaderExpectation] = [],
-        query: [MoqQueryExpectation] = [], body: [MoqBodyExpectation] = [], claims: [String: String] = [:],
-        since: Double? = nil, timeout: TimeInterval = 0
+        query: [MoqQueryExpectation] = [], body: [MoqBodyExpectation] = [], distinct: [MoqRequestKey] = [],
+        increasing: [MoqRequestKey] = [], claims: [String: String] = [:], since: Double? = nil,
+        timeout: TimeInterval = 0
     ) throws -> [MoqRequestRecord] {
         try assertQuery(
             Self.assertionQuery(
-                endpoint: endpoint, times: times, headers: headers, query: query, body: body, claims: claims,
-                since: since),
+                endpoint: endpoint, times: times, headers: headers, query: query, body: body, distinct: distinct,
+                increasing: increasing, claims: claims, since: since),
             timeout: timeout
         ).matched
     }
@@ -315,9 +343,12 @@ struct MoqVariantSelection: Encodable {
 
 extension MoqAsyncClient {
     public func query(_ query: MoqRequestQuery) async throws -> MoqRequestQueryResult {
-        if !(query.body ?? []).isEmpty, !client.capabilityCache.isConfirmed(MoqClient.bodyPredicatesCapability) {
-            try await requireCapabilities(MoqClient.bodyPredicatesCapability)
-            client.capabilityCache.confirm(MoqClient.bodyPredicatesCapability)
+        let missing = query.requiredCapabilities.filter { !client.capabilityCache.isConfirmed($0) }
+        if !missing.isEmpty {
+            let info: Result<MoqServerInfo, Error>
+            do { info = .success(try await serverInfo()) } catch { info = .failure(error) }
+            try MoqClient.check(missing, against: info)
+            missing.forEach(client.capabilityCache.confirm)
         }
         return try MoqClient.decode(
             MoqRequestQueryResult.self,
@@ -337,7 +368,9 @@ extension MoqAsyncClient {
             let result = try await self.query(query)
             if result.ok { return result }
             let remaining = deadline - ProcessInfo.processInfo.systemUptime
-            guard remaining > 0 else { throw MoqRequestAssertionError(result: result) }
+            guard remaining > 0, result.failedComparisons.isEmpty else {
+                throw MoqRequestAssertionError(result: result)
+            }
             try await Task.sleep(nanoseconds: UInt64(min(0.1, remaining) * 1_000_000_000))
         }
     }
@@ -345,13 +378,14 @@ extension MoqAsyncClient {
     @discardableResult
     public func assertRequest(
         endpoint: String? = nil, times: Int? = nil, headers: [MoqHeaderExpectation] = [],
-        query: [MoqQueryExpectation] = [], body: [MoqBodyExpectation] = [], claims: [String: String] = [:],
-        since: Double? = nil, timeout: TimeInterval = 0
+        query: [MoqQueryExpectation] = [], body: [MoqBodyExpectation] = [], distinct: [MoqRequestKey] = [],
+        increasing: [MoqRequestKey] = [], claims: [String: String] = [:], since: Double? = nil,
+        timeout: TimeInterval = 0
     ) async throws -> [MoqRequestRecord] {
         try await assertQuery(
             MoqClient.assertionQuery(
-                endpoint: endpoint, times: times, headers: headers, query: query, body: body, claims: claims,
-                since: since),
+                endpoint: endpoint, times: times, headers: headers, query: query, body: body, distinct: distinct,
+                increasing: increasing, claims: claims, since: since),
             timeout: timeout
         ).matched
     }

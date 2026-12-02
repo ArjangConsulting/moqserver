@@ -98,10 +98,10 @@ expectations need `serve --capture-request-bodies <bytes>`, and claims come from
 add-on. Without `endpoint`, `assertRequest` counts requests to any path.
 
 ```swift
-// GET /v1/me was called twice with this user's Bearer token, the retry with a newer token.
-let calls = try isolated.assertRequest(
-    endpoint: "GET /v1/me", times: 2, headers: [.scheme("Authorization", "Bearer")], claims: ["sub": uid])
-XCTAssertNotEqual(calls[0].header("Authorization")?.fingerprint, calls[1].header("Authorization")?.fingerprint)
+// GET /v1/me was called twice with this user's Bearer token, and the retry sent a different token.
+try isolated.assertRequest(
+    endpoint: "GET /v1/me", times: 2, headers: [.scheme("Authorization", "Bearer")],
+    distinct: [.header("Authorization")], claims: ["sub": uid])
 
 // No Authorization header on the content call.
 try isolated.assertRequest(endpoint: "GET /content/{id}", headers: [.absent("Authorization")])
@@ -145,6 +145,17 @@ with `times` fails; for truncated bodies, raise `--capture-request-bodies`.
 requests come back oldest first with `claims` and captured headers. `.fingerprint("Authorization",
 of: token)` compares a known token without the server storing it, and `.equals(name, value)` works
 only for headers that aren't credentials.
+
+`distinct:` and `increasing:` compare the matched requests with each other: `distinct:
+[.header("Authorization")]` proves no two requests sent the same token (compared by fingerprint), and
+`increasing: [.body("$.sequence")]` that a value went up from each request to the next. Keys are
+`.header`, `.query`, `.claim` (listed under the add-on's `trace_claims`) and `.body("$.user.id")`.
+Every matched request must carry exactly one value for each key, at least two requests must match,
+and `times:` 0 or 1 is refused; prefer giving `times:`, since without it a later duplicate can
+arrive after the check passed. `increasing` follows the order the server finished answering, so use
+it for sequential requests, and prefer `distinct` over `increasing` on `iat`, whose one-second
+resolution can tie. A failed comparison throws at once instead of waiting for `timeout:`; the
+client checks the `request-query-distinct` and `request-query-increasing` capabilities once.
 
 To test a retry, fail only the next call in this session:
 

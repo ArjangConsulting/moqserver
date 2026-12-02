@@ -83,10 +83,12 @@ public class SuspendingMoqClient(public val client: MoqClient) {
         timeoutMillis: Long = 0,
         query: List<MoqQueryExpectation> = emptyList(),
         body: List<MoqBodyExpectation> = emptyList(),
+        distinct: List<MoqRequestKey> = emptyList(),
+        increasing: List<MoqRequestKey> = emptyList(),
     ): List<MoqRequestRecord> {
         val request = MoqRequestQuery(
             endpoint = endpoint, since = since, headers = headers, claims = claims, times = times, query = query,
-            body = body,
+            body = body, distinct = distinct, increasing = increasing,
         )
         return assertQuery(request, timeoutMillis).matched
     }
@@ -107,7 +109,7 @@ public class SuspendingMoqClient(public val client: MoqClient) {
             val result = io { query(query) }
             if (result.ok) return result
             val remaining = (deadline - System.nanoTime()) / NANOS_PER_MILLI
-            if (remaining <= 0) throw MoqRequestAssertionException(result)
+            if (remaining <= 0 || result.failedComparisons.isNotEmpty()) throw MoqRequestAssertionException(result)
             delay(minOf(ASSERT_RETRY_MILLIS, remaining))
         }
     }
