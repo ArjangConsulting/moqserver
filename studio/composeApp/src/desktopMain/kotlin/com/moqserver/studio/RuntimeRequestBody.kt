@@ -38,6 +38,7 @@ private object RuntimeBodyStrings {
 	const val HIDE = "Hide body"
 	const val COPY_PATH = "Copy path "
 	const val PATH_COPIED = "Path copied"
+	const val USE_PATH = "Use in query"
 	const val MEMBERS = " member(s)"
 	const val ELEMENTS = " element(s)"
 	const val MORE = "… more nodes not shown"
@@ -140,13 +141,14 @@ private val nameEscapes = mapOf(
 
 private const val CONTROL_LIMIT = 0x20
 private const val NON_ASCII = 0x80
+private const val MAXIMUM_BODY_INDENT_LEVELS = 6
 
 private fun isNameFirst(point: Int): Boolean =
 	point in 'a'.code..'z'.code || point in 'A'.code..'Z'.code || point == '_'.code || point >= NON_ASCII
 
 /** The body summary and, behind "Show body", its nodes with "Copy path", or its text. */
 @Composable
-internal fun RequestBodySection(body: RuntimeBody) {
+internal fun RequestBodySection(body: RuntimeBody, onUsePath: ((String) -> Unit)? = null) {
 	var expanded by rememberSaveable(body) { mutableStateOf(false) }
 	Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.xxs)) {
 		Text(bodySummary(body), style = MaterialTheme.typography.bodySmall)
@@ -156,12 +158,12 @@ internal fun RequestBodySection(body: RuntimeBody) {
 				onClick = { expanded = !expanded },
 			)
 		}
-		if (expanded) BodyContent(body)
+		if (expanded) BodyContent(body, onUsePath)
 	}
 }
 
 @Composable
-private fun BodyContent(body: RuntimeBody) {
+private fun BodyContent(body: RuntimeBody, onUsePath: ((String) -> Unit)?) {
 	val tree = remember(body) { bodyTree(body) }
 	if (tree == null) {
 		val shown = body.text.take(MAXIMUM_BODY_TEXT)
@@ -170,23 +172,27 @@ private fun BodyContent(body: RuntimeBody) {
 		return
 	}
 	Column {
-		tree.lines.forEach { BodyLineRow(it) }
+		tree.lines.forEach { BodyLineRow(it, onUsePath) }
 		if (!tree.complete) Text(RuntimeBodyStrings.MORE, style = MaterialTheme.typography.bodySmall)
 	}
 }
 
 @Composable
-private fun BodyLineRow(line: BodyLine) {
+private fun BodyLineRow(line: BodyLine, onUsePath: ((String) -> Unit)?) {
 	Row(
 		verticalAlignment = Alignment.CenterVertically,
-		modifier = Modifier.padding(start = StudioDimens.l * line.depth),
+		horizontalArrangement = Arrangement.spacedBy(StudioDimens.xxs),
+		modifier = Modifier.padding(start = StudioDimens.l * line.depth.coerceAtMost(MAXIMUM_BODY_INDENT_LEVELS)),
 	) {
-		SelectionContainer {
+		SelectionContainer(modifier = Modifier.weight(1f)) {
 			Text(line.text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
 		}
 		CopyButton(
 			text = line.path,
 			labels = CopyButtonLabels(copy = RuntimeBodyStrings.COPY_PATH + line.path, copied = RuntimeBodyStrings.PATH_COPIED),
 		)
+		if (onUsePath != null) {
+			SecondaryButton(text = RuntimeBodyStrings.USE_PATH, onClick = { onUsePath(line.path) })
+		}
 	}
 }

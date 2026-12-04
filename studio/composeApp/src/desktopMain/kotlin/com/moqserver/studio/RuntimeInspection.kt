@@ -40,15 +40,22 @@ internal suspend fun inspectRuntime(
 ) {
 	val initial = viewModel.state.value.runtime
 	if (initial.loading) return
-	viewModel.runtimeUpdated(initial.copy(loading = true, error = null))
+	val pending = initial.copy(loading = true, error = null, requestQueryResult = null, requestQueryError = null)
+	viewModel.runtimeUpdated(pending)
 	try {
-		val updated = runOnDispatcher(ioDispatcher) { RuntimeConnection(initial).use { it.perform(action, scenario) } }
+		val updated = runOnDispatcher(ioDispatcher) { RuntimeConnection(pending).use { it.perform(action, scenario) } }
 		viewModel.runtimeUpdated(updated.copy(loading = false))
 	} catch (error: CancellationException) {
 		viewModel.runtimeUpdated(initial.copy(loading = false))
 		throw error
 	} catch (error: Exception) {
-		viewModel.runtimeUpdated(initial.copy(loading = false, error = error.message ?: "Runtime request failed"))
+		val message = error.message ?: "Runtime request failed"
+		val failed = if (action == RuntimeAction.QUERY_REQUESTS) {
+			pending.copy(requestQueryError = message)
+		} else {
+			pending.copy(error = message)
+		}
+		viewModel.runtimeUpdated(failed.copy(loading = false))
 	}
 }
 
@@ -63,6 +70,14 @@ private class RuntimeConnection(private var state: RuntimeInspectionState) : Aut
 	fun perform(action: RuntimeAction, scenario: String?): RuntimeInspectionState {
 		when (action) {
 			RuntimeAction.REFRESH -> Unit
+			RuntimeAction.QUERY_REQUESTS -> {
+				val info = fetchServerInfo()
+				require("request-query-strict-fields" in info.capabilities) {
+					"Request queries need a server with strict field validation. Update moqserver and try again."
+				}
+				val response = request("POST", "requests/query", state.requestQuery)
+				return state.copy(serverInfo = info, requestQueryResult = decodeRequestQueryResult(response))
+			}
 			RuntimeAction.SAVE_SCENARIO -> {
 				val overrides = Json.parseToJsonElement(state.scenarioOverrides).jsonObject
 				require(overrides.values.all { it is JsonPrimitive && it.isString }) { "Variant values must be strings." }

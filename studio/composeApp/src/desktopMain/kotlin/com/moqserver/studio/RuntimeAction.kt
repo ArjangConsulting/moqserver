@@ -9,4 +9,5 @@ internal enum class RuntimeAction {
 	CREATE_SESSION,
 	RELEASE_SESSION,
 	CLEAR_HISTORY,
+	QUERY_REQUESTS,
 }

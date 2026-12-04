@@ -8,15 +8,27 @@ refused shows its rejection (kind, code and message), and one no endpoint serves
 unmatched. With `serve --capture-request-headers`, each row also lists the captured headers (only
 scheme, fingerprint and cookie names for credentials) and any `jwt-claims` claims. With
 `serve --capture-request-query`, it also lists the query parameters (only a fingerprint for
-credential ones). With `serve --capture-request-bodies`, it shows a body summary (content type, size,
+credential ones). With `serve --capture-request-bodies <bytes>`, it shows a body summary (content type, size,
 truncation, redactions) and, behind **Show body**, the body's JSON nodes, each with **Copy path** for
-the JSONPath to use in a body condition. History holds at most 500 requests per state store. Bodies, headers and query
+the JSONPath to use in a body condition. **Use in query** fills an empty draft with a presence
+check for the chosen path. History holds at most 500 requests per state store. Bodies, headers and query
 parameters are recorded only with the capture flags; paths may still contain user identifiers. Clear history when it is no
 longer needed.
 
 Studio's **Preferences → General → HAR import** sets the same options as `moq-author import har`:
-extra headers to redact and whether to infer required-header rules
+extra headers and query parameters to redact, and whether to infer required-header rules
 ([AUTHORING_CLI.md](AUTHORING_CLI.md)).
+
+## Run a request query in Studio
+
+In the inspector, open **Request query**, enter an [admin request query](ADMIN_API.md#request-queries)
+as JSON, and select **Run request query**. Studio sends it to the connected server using the
+current session, or global history when no session is selected. The inspector shows the server's
+verdict, matching requests, near misses, undecided requests, and failed comparisons.
+
+Queries require a server that reports `request-query-strict-fields`. Body conditions need
+`serve --capture-request-bodies <bytes>`. See the [comparison reference](ADMIN_API.md#comparing-matched-requests)
+for the capture options used by `distinct` and `increasing`.
 
 ## Named scenarios
 

@@ -69,7 +69,7 @@ Fixtures remain unchanged on disk.
 | Server container | Any Docker/OCI host supported by the image | `docker pull ghcr.io/arjangconsulting/moqserver/server:<version>` |
 | Authoring CLI (`moq-author`) | Linux x86_64, macOS arm64 | Download the matching release archive, verify its `.sha256`, extract, and place `moq-author` on `PATH`; see [`docs/AUTHORING_CLI.md`](docs/AUTHORING_CLI.md). This is the recommended way to author bundles, for scripts and AI agents alike |
 | MCP server (`moq-mcp`), maintenance only | Linux x86_64, macOS arm64 | For MCP clients that cannot run a command. Download the matching release archive, verify its `.sha256`, extract, and register it as a stdio server; see [`server/AGENTS.md`](server/AGENTS.md) |
-| Studio | macOS, Linux; Windows prereleases only until MSI signing is configured | Download the platform package from GitHub Releases |
+| Studio | macOS, Linux | Download the platform package from GitHub Releases |
 | Source | macOS and Linux server; desktop hosts supported by Compose | Build with `make build` or `make studio-build` |
 
 Update by downloading or pulling the new bare SemVer release. Uninstall the server by deleting the installed binary or image. Uninstall Studio with the OS package manager; on macOS, remove `moqserver-studio.app` and its user settings if desired.

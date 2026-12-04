@@ -71,6 +71,21 @@ data class RuntimeServerInfo(
 
 data class RuntimeScenarioDefinition(val name: String, val overridesJson: String)
 
+data class RuntimeRequestQueryResult(
+	val ok: Boolean,
+	val count: Int,
+	val message: String,
+	val matched: List<RuntimeRequest>,
+	val nearMisses: List<RuntimeQueryRowDiagnostic>,
+	val undecided: List<RuntimeQueryRowDiagnostic>,
+	val failedComparisons: List<RuntimeQueryComparison>,
+	val unattributed: List<RuntimeRequest>,
+)
+
+data class RuntimeQueryRowDiagnostic(val request: RuntimeRequest, val reason: String)
+
+data class RuntimeQueryComparison(val check: String, val key: String, val reason: String)
+
 data class RuntimeInspectionState(
 	val serverUrl: String = "http://127.0.0.1:8080",
 	val bearerToken: String = "",
@@ -82,4 +97,7 @@ data class RuntimeInspectionState(
 	val serverInfo: RuntimeServerInfo? = null,
 	val loading: Boolean = false,
 	val error: String? = null,
+	val requestQuery: String = "",
+	val requestQueryResult: RuntimeRequestQueryResult? = null,
+	val requestQueryError: String? = null,
 )

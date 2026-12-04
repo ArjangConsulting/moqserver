@@ -2,6 +2,9 @@
 
 Desktop-first authoring surface for `.moqproj` files.
 
+Use **Tools → Runtime Inspector** to inspect requests and run checks against a running server.
+See [runtime workflows](../docs/RUNTIME_WORKFLOWS.md) for isolated sessions, capture options, and request queries.
+
 ## Local development
 
 Use Java 21 for Gradle and IntelliJ. It is the release CI version and the toolchain used by all Studio modules.
@@ -12,7 +15,7 @@ Use the Gradle wrapper from the `studio/` directory:
 
 ```bash
 cd studio
-./gradlew test
+./gradlew test allTests desktopTest
 ```
 
 To verify the desktop app compiles without packaging it:
@@ -55,7 +58,6 @@ Platform-specific packaging tasks are also available:
 cd studio
 ./gradlew :composeApp:packageDmg
 ./gradlew :composeApp:packageDeb
-./gradlew :composeApp:packageMsi
 ```
 
 Packaged artifacts are written under:
@@ -79,30 +81,16 @@ The Studio modules use a Java 21 toolchain.
 1. Set IntelliJ's Gradle JVM and Project SDK to Java 21.
 2. Run `0. Studio Debug`.
 
-`0. Studio Debug` now launches the desktop app as a real JVM application instead of a Gradle task, and enables:
-
-- package-level debug logging via `-Dorg.slf4j.simpleLogger.log.com.moqserver.studio=debug`
-- fail-fast exception handling via `-Dstudio.debug.failFast=true`
-
-That means IntelliJ sees normal app stdout/stderr, debug logs are visible in the Run/Debug tool window, and exceptions stop the debug session instead of being converted into recoverable UI errors.
-
-### Why this is the normal setup
-
-For Compose Desktop, the straightforward setup is:
-
-- keep the app inside a single Gradle project
-- open that Gradle project directly in IntelliJ
-- run the desktop entrypoint as an `Application` configuration when you want debugger-friendly behavior
-- use Gradle tasks for packaging and CI, not as the primary debug entrypoint
-
-The repository root contains other products and tooling, so Studio-specific IntelliJ metadata now lives only under `studio/`.
+`0. Studio Debug` runs `:composeApp:run -PstudioDebugRun=true` through Gradle so IntelliJ resolves
+the composite build dependencies. In IntelliJ, use **Debug** on that configuration to attach the debugger.
+The configuration enables package-level debug logging and fail-fast exception handling for Studio.
 
 ## Modules
 
 - `composeApp` — desktop executable shell and screens
-- `studio-project-format` — canonical `.moqproj` library: models, validation, YAML codec, and repository I/O
+- `studio-project-format` — generated models, the `moq-format` RPC client, and the project repository adapter
 - `studio-domain` — shared state, DTOs, and app workflow logic
-- `studio-data` — local settings/credential adapters plus OpenAPI/HAR import adapters
+- `studio-data` — local settings and credential adapters
 - `studio-ai` — provider abstractions, prompt building, and direct AI integrations
 - `studio-logging` — logging helpers
 
@@ -111,11 +99,11 @@ The repository root contains other products and tooling, so Studio-specific Inte
 - `studio/skills/kotlin/SKILL.md`
 - `studio/skills/compose-multiplatform/SKILL.md`
 
-## Why this layout
+## Architecture
 
-This keeps domain logic portable, isolates JVM-only dependencies, and avoids mixing editor interop code into the main app shell.
-
-See `docs/STUDIO_ARCHITECTURE.md` for the rationale and dependency choices.
+Studio delegates YAML, validation, project persistence, and OpenAPI/HAR parsing to the bundled
+`moq-format` service. See the [Studio architecture](../ARCHITECTURE.md#studio-modules-and-workflows)
+for the module boundaries and data flow.
 
 ### Response body editor and dependency publication
 

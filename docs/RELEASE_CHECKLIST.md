@@ -17,7 +17,7 @@ Releases use bare SemVer tags such as `1.2.3` and `1.2.3-rc.1`. Do not prefix ta
 
 - [ ] For a stable release, confirm every macOS certificate/notarization and Linux GPG secret in [`RELEASE_SIGNING.md`](RELEASE_SIGNING.md) is configured. Missing credentials intentionally fail the workflow before artifacts are built.
 - [ ] Confirm the published Linux GPG public key is current.
-- [ ] Use a prerelease tag if unsigned artifacts are intentionally required. Windows MSI artifacts are currently available only for prereleases.
+- [ ] Use a prerelease tag if unsigned artifacts are intentionally required.
 
 ## Tag And Publish
 

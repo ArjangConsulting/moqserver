@@ -13,6 +13,10 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.rememberWindowState
@@ -31,6 +35,7 @@ import io.github.maniramezan.kmpcomponents.PrimaryButton
 import io.github.maniramezan.kmpcomponents.SecondaryButton
 import io.github.maniramezan.kmpcomponents.SecretTextField
 import io.github.maniramezan.kmpcomponents.StatusTone
+import io.github.maniramezan.kmpcomponents.ThemeTabRow
 
 private object RuntimeStrings {
 	const val TITLE = "Runtime Inspector"
@@ -49,7 +54,9 @@ private object RuntimeStrings {
 	const val EDIT = "Edit"
 	const val DELETE = "Delete"
 	const val CLEAR = "Clear history"
-	const val LOADING = "Refreshing runtime state..."
+	const val LOADING = "Contacting server..."
+	const val HISTORY = "History and scenarios"
+	const val REQUEST_QUERY = "Request query"
 	const val SHOW = "Show"
 	const val HIDE = "Hide"
 	const val RETRY = "Retry"
@@ -68,6 +75,9 @@ private object RuntimeStrings {
 	const val FINGERPRINT = "fingerprint "
 	const val COOKIES = "cookies "
 }
+
+private const val HISTORY_TAB = 0
+private const val QUERY_TAB = 1
 
 /** One line describing the server's release and capabilities. */
 internal fun serverSummary(info: RuntimeServerInfo): String {
@@ -133,6 +143,8 @@ internal fun RuntimeInspectionWindow(
 	),
 	) {
 		StudioTheme(themeMode = themeMode) {
+			var selectedTab by rememberSaveable { mutableIntStateOf(HISTORY_TAB) }
+			val viewingQuery = selectedTab == QUERY_TAB
 			Column(
 				Modifier.fillMaxSize().padding(StudioDimens.xl),
 				verticalArrangement = Arrangement.spacedBy(StudioDimens.xs),
@@ -160,43 +172,74 @@ internal fun RuntimeInspectionWindow(
 						onAction = { onAction(RuntimeAction.REFRESH, null) },
 					)
 				}
-				ScenarioFields(state, onUpdate, onAction)
-				ActionButton(RuntimeStrings.CLEAR, RuntimeAction.CLEAR_HISTORY, state, onAction)
-				LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(StudioDimens.xs)) {
-					items(state.scenarios, key = { "scenario-${it.name}" }) { scenario ->
-						Row(horizontalArrangement = Arrangement.spacedBy(StudioDimens.xs)) {
-							SecondaryButton(
-								text = RuntimeStrings.ACTIVATE + scenario.name,
-								enabled = !state.loading,
-								onClick = { onAction(RuntimeAction.ACTIVATE_SCENARIO, scenario.name) },
-							)
-							SecondaryButton(
-								text = RuntimeStrings.EDIT,
-								enabled = !state.loading,
-								onClick = {
-								onUpdate(state.copy(scenarioName = scenario.name, scenarioOverrides = scenario.overridesJson))
-							},
-							)
-							SecondaryButton(
-								text = RuntimeStrings.DELETE,
-								enabled = !state.loading,
-								onClick = { onAction(RuntimeAction.DELETE_SCENARIO, scenario.name) },
-							)
-						}
-					}
-					if (state.requests.isEmpty()) item { EmptyState(title = RuntimeStrings.EMPTY) }
-					items(state.requests, key = { it.id }) { request ->
-						Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.xxs)) {
-							ContentRow(
-								title = "${request.status} ${request.method} ${request.path}",
-								supportingText = requestSummary(request),
-							)
-							request.body?.let { RequestBodySection(it) }
-						}
+				ThemeTabRow(listOf(RuntimeStrings.HISTORY, RuntimeStrings.REQUEST_QUERY), selectedTab, { selectedTab = it })
+				if (viewingQuery) {
+					RuntimeQueryPane(
+						state = state,
+						onDraftChange = { onUpdate(state.copy(requestQuery = it, requestQueryResult = null, requestQueryError = null)) },
+						onRun = { onAction(RuntimeAction.QUERY_REQUESTS, null) },
+						modifier = Modifier.weight(1f),
+					)
+				} else {
+					RuntimeHistoryPane(state, onUpdate, onAction, Modifier.weight(1f)) { path ->
+						onUpdate(state.copy(requestQuery = bodyPathQuery(path), requestQueryResult = null, requestQueryError = null))
+						selectedTab = QUERY_TAB
 					}
 				}
 			}
 		}
+	}
+}
+
+@Composable
+private fun RuntimeHistoryPane(
+	state: RuntimeInspectionState,
+	onUpdate: (RuntimeInspectionState) -> Unit,
+	onAction: (RuntimeAction, String?) -> Unit,
+	modifier: Modifier,
+	onUsePath: (String) -> Unit,
+) {
+	LazyColumn(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(StudioDimens.xs)) {
+		item {
+			Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.xs)) {
+				ScenarioFields(state, onUpdate, onAction)
+				ActionButton(RuntimeStrings.CLEAR, RuntimeAction.CLEAR_HISTORY, state, onAction)
+			}
+		}
+		items(state.scenarios, key = { "scenario-${it.name}" }) { scenario ->
+			Row(horizontalArrangement = Arrangement.spacedBy(StudioDimens.xs)) {
+				SecondaryButton(
+					text = RuntimeStrings.ACTIVATE + scenario.name,
+					enabled = !state.loading,
+					onClick = { onAction(RuntimeAction.ACTIVATE_SCENARIO, scenario.name) },
+				)
+				SecondaryButton(
+					text = RuntimeStrings.EDIT,
+					enabled = !state.loading,
+					onClick = { onUpdate(state.copy(scenarioName = scenario.name, scenarioOverrides = scenario.overridesJson)) },
+				)
+				SecondaryButton(
+					text = RuntimeStrings.DELETE,
+					enabled = !state.loading,
+					onClick = { onAction(RuntimeAction.DELETE_SCENARIO, scenario.name) },
+				)
+			}
+		}
+		if (state.requests.isEmpty()) item { EmptyState(title = RuntimeStrings.EMPTY) }
+		items(state.requests, key = { it.id }) { request ->
+			RuntimeRequestRow(request, onUsePath = onUsePath.takeIf { !state.loading && state.requestQuery.isBlank() })
+		}
+	}
+}
+
+@Composable
+internal fun RuntimeRequestRow(request: RuntimeRequest, note: String? = null, onUsePath: ((String) -> Unit)? = null) {
+	Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.xxs)) {
+		ContentRow(
+			title = "${request.status} ${request.method} ${request.path}",
+			supportingText = listOfNotNull(note, requestSummary(request)).joinToString("\n"),
+		)
+		request.body?.let { RequestBodySection(it, onUsePath) }
 	}
 }
 
@@ -210,12 +253,26 @@ private fun ConnectionFields(state: RuntimeInspectionState, onUpdate: (RuntimeIn
 			modifier = Modifier.weight(1f),
 			value = state.serverUrl,
 			onValueChange = {
-				onUpdate(state.copy(serverUrl = it, sessionId = "", requests = emptyList(), scenarios = emptyList()))
+				onUpdate(
+					state.copy(
+						serverUrl = it,
+						sessionId = "",
+						requests = emptyList(),
+						scenarios = emptyList(),
+						serverInfo = null,
+						requestQuery = "",
+						requestQueryResult = null,
+						requestQueryError = null,
+						error = null,
+					),
+				)
 			},
 		)
 		SecretTextField(
 			value = state.bearerToken,
-			onValueChange = { onUpdate(state.copy(bearerToken = it)) },
+			onValueChange = {
+				onUpdate(state.copy(bearerToken = it, requestQueryResult = null, requestQueryError = null, error = null))
+			},
 			label = RuntimeStrings.TOKEN,
 			enabled = !state.loading,
 			showLabel = RuntimeStrings.SHOW,

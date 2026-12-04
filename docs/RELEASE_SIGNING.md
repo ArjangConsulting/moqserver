@@ -6,7 +6,6 @@ Stable releases fail during preflight unless all required macOS signing/notariza
 |----------|-----------------------|------------------|
 | macOS | Developer ID signed, notarized, and stapled | All `APPLE_*` secrets below |
 | Linux | GPG detached signature | `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE` |
-| Windows | No stable MSI until Authenticode is configured | Prerelease MSI is unsigned |
 
 ## macOS
 
@@ -51,7 +50,3 @@ gh attestation verify <artifact> --repo ArjangConsulting/moqserver
 ```
 
 Checksums detect corruption; GPG or platform signing establishes publisher identity; attestations tie an artifact to the GitHub Actions build.
-
-## Windows
-
-The release workflow intentionally omits MSI files from stable releases until Authenticode signing is configured through a hardware- or cloud-backed key provider. Azure Trusted Signing or `jsign` with a supported KMS are suitable future integrations. Do not weaken stable preflight to publish an unsigned MSI.
