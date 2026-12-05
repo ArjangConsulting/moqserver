@@ -381,7 +381,8 @@ sessions and reload semantics.
 For an iOS/macOS app, `server/MoqTestSupport` wraps these routes as `MoqClient` (sessions, variants,
 call counts, scenarios, request history, reload; blocking or `asyncClient`) and the older static
 `MoqControl`. Android and JVM tests use the Kotlin `MoqClient` in `clients/kotlin` (blocking or
-`suspending`). See their READMEs rather than hand-rolling these HTTP calls per app.
+`suspending`). Both offer `MoqTestSession`, which opens a session per test and closes it after the
+closing checks. See their READMEs rather than hand-rolling these HTTP calls per app.
 
 ---
 

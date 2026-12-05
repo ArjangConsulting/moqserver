@@ -28,7 +28,8 @@ whose session was already released.
   catch.
 - **Instead:** keep the app's lifetime inside its session. Stop the app before releasing the session
   in teardown, or launch the app once per test. Have the app read its session ID each time it sends a
-  request rather than caching it at startup.
+  request rather than caching it at startup. `MoqTestSession` in both test clients applies this
+  order: stop the app, run the checks, then close the session.
   See [Parallel tests](RUNTIME_WORKFLOWS.md#parallel-tests).
 
 ## Prescribing how an app holds its session ID

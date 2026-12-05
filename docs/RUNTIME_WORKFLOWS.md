@@ -206,6 +206,13 @@ instead of the app silently tolerating a 404. `requests()` returns the session's
 The static `MoqControl` API remains available for existing serial suites. Android and JVM tests use
 the equivalent Kotlin client in [`clients/kotlin`](../clients/kotlin/README.md).
 
+`MoqTestSession`, in both clients, does this per test. It opens a session and, at the end, stops the
+app (a hook the test passes), runs the closing checks, then always closes the session and reports
+every failure at once. The checks see different requests: the unmatched and rejected checks see only
+requests that carried this session, and the session check sees requests that arrived without a valid
+session, including those with a stale ID. Keep all three on unless a test has a reason not to; on a
+shared server, scope the session check with `claims`.
+
 ## Reloading the bundle
 
 `POST /_admin/reload` re-reads, validates and converts the bundle the server was started with, then

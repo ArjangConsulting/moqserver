@@ -126,7 +126,8 @@ try isolated.assertRequest(
     endpoint: "POST /v1/orders",
     body: [.greaterThan("$.items[*].qty", 0).all(), .absent("$.coupon"), .fingerprint("$.refresh_token", of: token)])
 
-// In tearDown: no request was rejected, and none from this test's user skipped the session.
+// After the test: no request was rejected, and none from this test's user skipped the session.
+// MoqTestSession (below) runs these closing checks for you.
 try isolated.assertNoRejectedRequests()
 try isolated.assertAllRequestsCarrySession(claims: ["sub": uid])
 ```
@@ -186,5 +187,77 @@ try await isolated.asyncClient.activateScenario("checkout-down")
 Use a separate server per suite if the app cannot attach the session header. `activateScenario`
 selects a previously defined scenario. The static `MoqControl` facade remains source-compatible
 for existing serial XCTest suites and records an assertion before propagating a failed call.
+
+## Per-test session lifecycle
+
+`MoqTestSession` gives each test its own session and runs the usual closing checks in the right
+order, so a suite doesn't copy its teardown from test to test. Open it in setup and hand `session.id`
+to the app the way the app reads it. In teardown, `finish(beforeChecks:)`:
+
+1. runs `beforeChecks`, where the test stops the app, so no late request reaches a released session;
+2. runs the enabled checks: no unmatched requests, no rejected requests, and no request without a
+   valid session since this one opened (`assertAllRequestsCarrySession`);
+3. closes the session, even when a step before it failed.
+
+It throws one `MoqTestSessionError` that lists every failure under its step. Only the first
+`finish` call does anything. A session that is never finished stays open until the server's idle
+timeout.
+
+```swift
+@MainActor
+final class CheckoutUITests: XCTestCase {
+    private let admin = MoqClient(baseURL: URL(string: "http://127.0.0.1:8080")!)
+    private let app = XCUIApplication()
+    private var session: MoqTestSession?
+
+    override func setUpWithError() throws {
+        let session = try MoqTestSession(on: admin)
+        self.session = session
+        // Hand session.id to the app the way the app reads it, then launch.
+        app.launch()
+    }
+
+    override func tearDownWithError() throws {
+        try session?.finish { app.terminate() }
+    }
+
+    func testCheckoutFailsThenRetries() throws {
+        let client = try XCTUnwrap(session).client
+        try client.selectVariant("error", for: "POST", path: "/v1/checkout", times: 1)
+        // ...
+    }
+}
+```
+
+Swift Testing has no throwing teardown, so async tests use the scoped form. Its closures run in the
+caller's isolation, so a `@MainActor` test can stop a main-actor app:
+
+```swift
+@MainActor
+@Test func checkoutFailsThenRetries() async throws {
+    try await admin.asyncClient.withTestSession(beforeChecks: { app.terminate() }) { session in
+        // Hand session.id to the app the way the app reads it, then launch.
+        app.launch()
+        try await session.client.asyncClient.selectVariant("error", for: "POST", path: "/v1/checkout", times: 1)
+        // ...
+    }
+}
+```
+
+`MoqClient.withTestSession` is the blocking equivalent. When the body throws and closing succeeds,
+the body's error is rethrown unchanged; when closing also fails, the body's error comes first in the
+`MoqTestSessionError`.
+
+Choose checks with `MoqTestSession.Checks`; all three are on by default. On a server shared by
+parallel workers, set `claims` so the session check counts only this test's user's session-less
+requests. Without claims, another worker's session-less traffic fails this test too. `checks` can
+change during the test, for example once it knows its user:
+
+```swift
+session.checks.claims = ["sub": uid]
+```
+
+To add closing assertions of your own, make them in `beforeChecks` after stopping the app; their
+failures are reported with the rest.
 
 CI tests this package independently on macOS and compiles a fresh downstream consumer package.

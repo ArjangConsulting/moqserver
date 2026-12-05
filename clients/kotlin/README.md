@@ -102,6 +102,7 @@ session.assertRequest(
 )
 
 // After the test: no request was rejected, and none from this test's user skipped the session.
+// MoqTestSession (below) runs these closing checks for you.
 session.assertNoRejectedRequests()
 session.assertAllRequestsCarrySession(claims = mapOf("sub" to uid))
 ```
@@ -160,6 +161,99 @@ runTest {
 Failures throw `MoqControlException` (`TimedOut`, `Transport`, or `Rejected` with the status and
 body). `assertNoUnmatchedRequests()` throws `MoqUnmatchedRequestsException`, an `AssertionError`,
 so it reads as a test failure.
+
+## Per-test session lifecycle
+
+`MoqTestSession` gives each test its own session and runs the usual closing checks in the right
+order, so a suite doesn't copy its teardown from test to test. Constructing it opens a session; hand
+`session.id` to the app the way the app reads it. `finish(beforeChecks)`:
+
+1. runs `beforeChecks`, where the test stops the app, so no late request reaches a released session;
+2. runs the enabled checks: no unmatched requests, no rejected requests, and no request without a
+   valid session since this one opened (`assertAllRequestsCarrySession`);
+3. closes the session, even when a step before it failed.
+
+It throws one `MoqTestSessionException` (an `AssertionError`) that lists every failure under its
+step and carries each one as a suppressed exception. Only the first `finish` call does anything. A
+session that is never finished stays open until the server's idle timeout. Calls block, so on
+Android's main thread wrap `finish` in `withContext(Dispatchers.IO)`.
+
+The library has no JUnit dependency. Copy whichever adapter your suite uses.
+
+JUnit 4:
+
+```kotlin
+class MoqSessionRule(private val admin: MoqClient, private val stopApp: () -> Unit = {}) : TestRule {
+    lateinit var session: MoqTestSession
+        private set
+
+    override fun apply(base: Statement, description: Description): Statement =
+        object : Statement() {
+            override fun evaluate() {
+                admin.withTestSession(beforeChecks = stopApp) {
+                    session = it
+                    base.evaluate()
+                }
+            }
+        }
+}
+
+class CheckoutTest {
+    @get:Rule val moq = MoqSessionRule(admin) { scenario.close() }
+}
+```
+
+JUnit 5:
+
+```kotlin
+class MoqSessionExtension(private val admin: MoqClient, private val stopApp: () -> Unit = {}) :
+    BeforeEachCallback, AfterEachCallback {
+    private var current: MoqTestSession? = null
+    val session: MoqTestSession get() = checkNotNull(current) { "No open moqserver session" }
+
+    override fun beforeEach(context: ExtensionContext) {
+        current = MoqTestSession(admin)
+    }
+
+    override fun afterEach(context: ExtensionContext) {
+        current?.finish(stopApp)
+    }
+}
+
+class CheckoutTest {
+    @JvmField @RegisterExtension val moq = MoqSessionExtension(admin) { scenario.close() }
+}
+```
+
+Both run around `@Before`/`@After` (`@BeforeEach`/`@AfterEach`). Without a test framework, use the
+scoped form directly. Its body is inlined, so it may call suspend functions, and a `return` out of it
+still finishes the session:
+
+```kotlin
+admin.withTestSession(beforeChecks = { scenario.close() }) { session ->
+    // Hand session.id to the app the way the app reads it, then launch.
+    launchApp()
+    session.client.selectVariant("error", "POST", "/v1/checkout", times = 1)
+}
+```
+
+Opening and finishing still block the calling thread. From a coroutine on Android's main dispatcher,
+use the owned form and wrap the constructor and `finish` in `withContext(Dispatchers.IO)`.
+
+When the body throws, its exception is rethrown unchanged, with any closing failure attached as a
+suppressed `MoqTestSessionException`.
+
+Choose checks with `MoqTestSession.Checks`; all three are on by default. On a server shared by
+parallel workers, set `claims` so the session check counts only this test's user's session-less
+requests. Without claims, another worker's session-less traffic fails this test too. `checks` can
+change during the test, for example once it knows its user:
+
+```kotlin
+session.checks = session.checks.copy(claims = mapOf("sub" to uid))
+```
+
+To add closing assertions of your own, make them in `beforeChecks` after stopping the app; their
+failures are reported with the rest.
 
 ## Developing
 
