@@ -535,6 +535,17 @@ oldest first, `nearMisses` holds up to 10 rows with the labels of the predicates
 `failedComparisons` the `distinct` and `increasing` keys that did not hold, and `message` is a
 readable verdict to use as an assertion failure message.
 
+When a `sessionless` check fails, `message` lists up to 10 of the requests with what helps find
+their sender: the arrival time on the server clock (ISO 8601, then the seconds `since` takes, cut to
+milliseconds), the token claims the `jwt-claims` add-on recorded, and the `User-Agent` when
+`serve --capture-request-headers` is on and the header is not redacted. It ends by noting that on a
+server shared by parallel workers these requests may come from another worker or test. The server
+still attributes requests only by `X-Mock-Session`.
+
+```text
+GET /v1/me → 428 (session session_required: Missing X-Mock-Session header) [at 2026-12-07T14:03:21.512Z (1796652201.512), claim sub="user-2", User-Agent "ExampleApp/1.0"]
+```
+
 ```sh
 # GET /v1/me was called exactly once with a Bearer token whose sub is u1
 curl -s -X POST http://127.0.0.1:8080/_admin/requests/query -H "X-Mock-Session: $SESSION" \

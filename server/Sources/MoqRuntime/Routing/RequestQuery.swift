@@ -649,6 +649,11 @@ extension RequestQuery {
 
         guard !ok else { return "Found \(count) \(subject)\(matching)\(window), expected \(expectation)." }
         var lines = ["Expected \(expectation) \(subject)\(matching)\(window), found \(count)."]
+        let tracesSenders = scope == .sessionless
+        let describeRow = { (row: RequestTrace) -> String in
+            tracesSenders ? Self.describeSender(row) : Self.describe(row)
+        }
+        let listsMatched = times.map { count > $0 } ?? false
         if undecided.count > 0 {
             lines[0].removeLast()
             lines[0] +=
@@ -671,9 +676,9 @@ extension RequestQuery {
                 lines += failures.map { "  \($0.key): \($0.reason)" }
             }
         }
-        if let times, count > times {
+        if listsMatched {
             lines.append("Matched:")
-            lines += matched.prefix(Self.nearMissLimit).map { "  \(Self.describe($0))" }
+            lines += matched.prefix(Self.nearMissLimit).map { "  \(describeRow($0))" }
         }
         if !nearMisses.isEmpty {
             lines.append("Near misses:")
@@ -683,13 +688,19 @@ extension RequestQuery {
         }
         if !undecided.rows.isEmpty {
             lines.append("Could not check:")
-            lines += undecided.rows.map { "  \(Self.describe($0.request)): \($0.reason)" }
+            lines += undecided.rows.map { "  \(describeRow($0.request)): \($0.reason)" }
         }
         if !unattributed.isEmpty {
             lines.append(
                 "Session-less requests with no token claims (not counted\(includeUnattributed == true ? "" : " unless includeUnattributed")):"
             )
-            lines += unattributed.prefix(Self.nearMissLimit).map { "  \(Self.describe($0))" }
+            lines += unattributed.prefix(Self.nearMissLimit).map { "  \(describeRow($0))" }
+        }
+        if tracesSenders && (listsMatched || !undecided.rows.isEmpty || !unattributed.isEmpty) {
+            lines.append(
+                "These requests carried no valid X-Mock-Session. On a server shared by parallel workers they may come "
+                    + "from another worker or test, not necessarily this one; the details above help find the sender."
+            )
         }
         return lines.joined(separator: "\n")
     }
@@ -699,6 +710,29 @@ extension RequestQuery {
         guard !parameters.isEmpty else { return "" }
         return "?"
             + parameters.map { "\($0.name)=\($0.redacted ? "<redacted>" : $0.value ?? "")" }.joined(separator: "&")
+    }
+
+    /// ``describe(_:)`` plus what helps trace a session-less request back to its sender: the arrival
+    /// time on the server clock (ISO 8601, and the seconds `since` takes, cut to milliseconds so the row
+    /// passes as its own `since`), recorded token claims, and the `User-Agent` when request headers are
+    /// captured and it isn't redacted.
+    static func describeSender(_ row: RequestTrace) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let arrival = (row.timestamp * 1000).rounded(.down) / 1000
+        var details = [
+            "at \(formatter.string(from: Date(timeIntervalSince1970: arrival))) (\(String(format: "%.3f", arrival)))"
+        ]
+        let claims = row.addons?["jwt-claims"] ?? [:]
+        details += claims.sorted(by: { $0.key < $1.key }).map {
+            "claim \($0.key)=\(BodyPredicate.literal(.string($0.value)))"
+        }
+        if let agent = row.requestHeaders?.first(where: { $0.name == "user-agent" }), !agent.redacted,
+            let value = agent.value
+        {
+            details.append("User-Agent \"\(value)\"")
+        }
+        return "\(describe(row)) [\(details.joined(separator: ", "))]"
     }
 
     static func describe(_ row: RequestTrace) -> String {

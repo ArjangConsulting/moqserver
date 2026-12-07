@@ -231,4 +231,41 @@ struct RequestQueryTests {
         #expect(withUnattributed.count == 2)
         try await app.asyncShutdown()
     }
+
+    @Test("A failed session-less check shows what helps find each request's sender")
+    func sessionlessSenderDetails() async throws {
+        let (app, store) = try await makeApp(requireSession: true)
+        let mine = try await store.createRuntimeSession()
+        try await call(
+            app, "/v1/me",
+            headers: ["Authorization": "Bearer \(try token(["sub": "other"]))", "User-Agent": "ExampleApp/1.0"])
+        try await call(app, "/v1/me", headers: ["User-Agent": "ExampleApp/1.0 \(try token(["sub": "leaked"]))"])
+        try await call(app, "/nowhere", headers: ["X-Mock-Session": mine])
+
+        let everything = try #require(try await query(app, RequestQuery(times: 0, scope: .sessionless), session: mine))
+        let row = try #require(everything.matched.first)
+        let lines = everything.message.split(separator: "\n").map(String.init)
+        let detail = try #require(lines.first { $0.hasPrefix("  GET /v1/me") })
+        #expect(detail.contains("[at 20"))
+        let printed = (row.timestamp * 1000).rounded(.down) / 1000
+        #expect(detail.contains(String(format: "(%.3f)", printed)))
+        #expect(printed <= row.timestamp)
+        #expect(detail.contains(#"claim sub="other""#))
+        #expect(detail.contains(#"User-Agent "ExampleApp/1.0""#))
+        let redactedAgent = try #require(lines.last { $0.hasPrefix("  GET /v1/me") })
+        #expect(redactedAgent != detail)
+        #expect(!redactedAgent.contains("User-Agent"))
+        #expect(lines.last?.contains("another worker or test, not necessarily this one") == true)
+
+        let tooFew = try #require(try await query(app, RequestQuery(times: 3, scope: .sessionless), session: mine))
+        #expect(!tooFew.ok)
+        #expect(!tooFew.message.contains("another worker"))
+        #expect(!tooFew.message.contains("[at "))
+
+        let unmatched = try #require(try await query(app, RequestQuery(unmatched: true, times: 0), session: mine))
+        #expect(!unmatched.ok)
+        #expect(!unmatched.message.contains("[at "))
+        #expect(!unmatched.message.contains("another worker"))
+        try await app.asyncShutdown()
+    }
 }

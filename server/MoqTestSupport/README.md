@@ -250,8 +250,9 @@ the body's error is rethrown unchanged; when closing also fails, the body's erro
 
 Choose checks with `MoqTestSession.Checks`; all three are on by default. On a server shared by
 parallel workers, set `claims` so the session check counts only this test's user's session-less
-requests. Without claims, another worker's session-less traffic fails this test too. `checks` can
-change during the test, for example once it knows its user:
+requests. Without claims, another worker's session-less traffic fails this test too; the
+failure lists each such request's arrival time, recorded claims and `User-Agent` to help find its
+sender. `checks` can change during the test, for example once it knows its user:
 
 ```swift
 session.checks.claims = ["sub": uid]
