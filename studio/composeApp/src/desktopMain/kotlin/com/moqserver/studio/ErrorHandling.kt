@@ -31,13 +31,15 @@ internal fun reportFatal(context: String, throwable: Throwable) {
         return
     }
     if (!java.awt.GraphicsEnvironment.isHeadless()) {
-        runCatching {
+        try {
             JOptionPane.showMessageDialog(
                 null,
                 "$message\n\n${throwable.stackTraceToString()}",
                 "moqserver studio crashed",
                 JOptionPane.ERROR_MESSAGE,
             )
+        } catch (dialogFailure: Throwable) {
+            errorLogger.warn("Could not show the crash dialog", dialogFailure)
         }
     }
 }
@@ -69,7 +71,7 @@ internal fun propagateFailure(context: String, throwable: Throwable): RuntimeExc
 }
 
 private fun appendCrashLog(message: String, throwable: Throwable) {
-    runCatching {
+    try {
         val logFile = crashLogFile()
         logFile.parentFile?.mkdirs()
         logFile.appendText(
@@ -79,6 +81,8 @@ private fun appendCrashLog(message: String, throwable: Throwable) {
                 appendLine()
             },
         )
+    } catch (logFailure: Throwable) {
+        errorLogger.warn("Could not append to the crash log", logFailure)
     }
 }
 

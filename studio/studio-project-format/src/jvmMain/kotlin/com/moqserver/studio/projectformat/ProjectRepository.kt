@@ -40,12 +40,12 @@ class ProjectRepository(private val client: FormatClient) {
             val project = client.readProject(fresh)
             val previous = sessionHandle
             sessionHandle = fresh
-            if (previous != null) runCatching { client.closeSession(previous) }
+            if (previous != null) closeQuietly(previous)
             baselinePath = description.path
             baselineRevision = description.revision
             project
         } catch (error: Exception) {
-            runCatching { client.closeSession(fresh) }
+            closeQuietly(fresh)
             throw error
         }
     }
@@ -66,7 +66,7 @@ class ProjectRepository(private val client: FormatClient) {
                     expectedRevision = expectedRevision,
                 ).also { sessionHandle = restored }
             } catch (failure: Exception) {
-                runCatching { client.closeSession(restored) }
+                closeQuietly(restored)
                 throw failure
             }
         }
@@ -89,8 +89,17 @@ class ProjectRepository(private val client: FormatClient) {
             }
             return fresh
         } catch (error: Exception) {
-            runCatching { client.closeSession(fresh) }
+            closeQuietly(fresh)
             throw error
+        }
+    }
+
+    /** Closes [handle] on a best-effort basis: the caller abandons the session either way. */
+    private suspend fun closeQuietly(handle: String) {
+        try {
+            client.closeSession(handle)
+        } catch (error: Exception) {
+            logger.debug("Could not close format session {}", handle, error)
         }
     }
 
