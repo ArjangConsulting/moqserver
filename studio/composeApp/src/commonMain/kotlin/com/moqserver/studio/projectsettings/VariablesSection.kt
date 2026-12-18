@@ -36,9 +36,10 @@ private object VariablesStrings {
 }
 
 /**
- * Edits the `variables:` mapping of `project.yml`: one row per variable, sorted by name. A row whose
- * name is blank, invalid or already taken keeps its text and shows the problem, and is left out of
- * the manifest until the name is fixed.
+ * Edits the `variables:` mapping of `project.yml`: one row per variable, sorted by name when the
+ * section loads or a row is added, and left in place while a name is typed. A row whose name is blank,
+ * invalid or already taken keeps its text and shows the problem, while the manifest keeps the variable
+ * and its value under the last usable name.
  */
 @Composable
 internal fun VariablesSection(variables: Map<String, String>, onUpdate: (Map<String, String>) -> Unit) {
@@ -64,11 +65,11 @@ internal fun VariablesSection(variables: Map<String, String>, onUpdate: (Map<Str
 				color = MaterialTheme.colorScheme.onSurfaceVariant,
 			)
 		}
-		rows.sortedByName().forEach { row ->
+		rows.forEach { row ->
 			key(row.id) {
 				VariableRowEditor(
 					row = row,
-					problem = rows.nameProblem(row),
+					problem = row.nameProblem(),
 					onRename = { apply(rows.renamingVariable(row.id, it)) },
 					onValueChange = { apply(rows.settingVariableValue(row.id, it)) },
 					onDelete = { apply(rows.removingVariable(row.id)) },

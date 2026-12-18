@@ -15,7 +15,6 @@ import com.moqserver.studio.projectsettings.nextVariableName
 import com.moqserver.studio.projectsettings.removingVariable
 import com.moqserver.studio.projectsettings.renamingVariable
 import com.moqserver.studio.projectsettings.settingVariableValue
-import com.moqserver.studio.projectsettings.sortedByName
 import com.moqserver.studio.projectsettings.variableRows
 import com.moqserver.studio.projectsettings.withVariables
 import kotlin.test.Test
@@ -37,36 +36,59 @@ class ProjectVariablesModelsTest {
 		val rows = variableRows(mapOf("zeta" to "1", "Alpha" to "2", "beta" to "3"))
 
 		assertEquals(listOf("Alpha", "beta", "zeta"), rows.map { it.name })
-		assertEquals(listOf("Alpha", "beta", "zeta"), rows.sortedByName().map { it.name })
+		assertEquals(mapOf("Alpha" to "2", "beta" to "3", "zeta" to "1"), rows.committedVariables())
 	}
 
 	@Test
-	fun `blank, invalid and duplicate names are reported and the first holder keeps a shared name`() {
-		val rows = listOf(
-			VariableRow(0, "host", "a"),
-			VariableRow(1, " ", "b"),
-			VariableRow(2, "1st", "c"),
-			VariableRow(3, "host", "d"),
-		)
+	fun `a blank, invalid or taken name is reported and the variable keeps its last usable name and value`() {
+		val rows = variableRows(mapOf("host" to "a", "port" to "b", "zone" to "c"))
 
-		assertNull(rows.nameProblem(rows[0]))
-		assertEquals(VariableNameProblem.BLANK, rows.nameProblem(rows[1]))
-		assertEquals(VariableNameProblem.INVALID, rows.nameProblem(rows[2]))
-		assertEquals(VariableNameProblem.DUPLICATE, rows.nameProblem(rows[3]))
-		assertEquals(mapOf("host" to "a"), rows.committedVariables())
+		val blank = rows.renamingVariable(0, " ")
+		assertEquals(VariableNameProblem.BLANK, blank[0].nameProblem())
+		assertEquals(mapOf("host" to "a", "port" to "b", "zone" to "c"), blank.committedVariables())
+
+		val invalid = rows.renamingVariable(1, "1st")
+		assertEquals(VariableNameProblem.INVALID, invalid[1].nameProblem())
+		assertEquals(mapOf("host" to "a", "port" to "b", "zone" to "c"), invalid.committedVariables())
+
+		val taken = rows.renamingVariable(2, "host")
+		assertEquals(VariableNameProblem.DUPLICATE, taken[2].nameProblem())
+		assertNull(taken[0].nameProblem())
+		assertEquals(mapOf("host" to "a", "port" to "b", "zone" to "c"), taken.committedVariables())
 	}
 
 	@Test
-	fun `renaming onto a taken name flags the edited row and keeps the other variable`() {
-		val rows = variableRows(mapOf("a" to "1", "b" to "2")).renamingVariable(id = 0, name = "b")
+	fun `editing a name through invalid states and back keeps the value`() {
+		var rows = variableRows(mapOf("host" to "api.example.test"))
 
-		assertEquals(mapOf("b" to "2"), rows.committedVariables())
-		val edited = rows.first { it.id == 0 }
-		assertEquals(VariableNameProblem.DUPLICATE, rows.nameProblem(edited))
-		assertNull(rows.nameProblem(rows.first { it.id == 1 }))
+		rows = rows.renamingVariable(0, "")
+		rows = rows.settingVariableValue(0, "changed.example.test")
+		rows = rows.renamingVariable(0, "1x")
+		rows = rows.renamingVariable(0, "hos")
 
-		val fixed = rows.renamingVariable(id = 0, name = "c")
-		assertEquals(mapOf("b" to "2", "c" to "1"), fixed.committedVariables())
+		assertEquals(mapOf("hos" to "changed.example.test"), rows.committedVariables())
+		assertNull(rows[0].nameProblem())
+	}
+
+	@Test
+	fun `a name that is invalid in the project survives edits to other rows`() {
+		var rows = variableRows(mapOf("1bad" to "keep", "good" to "x"))
+
+		assertEquals(VariableNameProblem.INVALID, rows[0].nameProblem())
+		rows = rows.settingVariableValue(1, "y").renamingVariable(1, "better")
+
+		assertEquals(mapOf("1bad" to "keep", "better" to "y"), rows.committedVariables())
+	}
+
+	@Test
+	fun `a row waiting on a taken name takes it once the other row lets go`() {
+		var rows = variableRows(mapOf("a" to "1", "b" to "2")).renamingVariable(1, "a")
+		assertEquals(VariableNameProblem.DUPLICATE, rows[1].nameProblem())
+
+		rows = rows.renamingVariable(0, "c")
+
+		assertNull(rows[1].nameProblem())
+		assertEquals(mapOf("c" to "1", "a" to "2"), rows.committedVariables())
 	}
 
 	@Test
@@ -84,6 +106,7 @@ class ProjectVariablesModelsTest {
 		val rows = variableRows(mapOf("variable_1" to "x")).addingVariable()
 
 		assertEquals(VariableRow(1, "variable_2", ""), rows.last())
+		assertEquals(mapOf("variable_1" to "x", "variable_2" to ""), rows.committedVariables())
 	}
 
 	@Test

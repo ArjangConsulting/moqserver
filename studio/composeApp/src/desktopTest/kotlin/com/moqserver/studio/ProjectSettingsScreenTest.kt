@@ -16,7 +16,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
 import com.moqserver.studio.projectformat.AuthType
 import com.moqserver.studio.projectformat.EndpointDocument
 import com.moqserver.studio.projectformat.GlobalRules
@@ -119,26 +118,25 @@ class ProjectSettingsScreenTest {
 		names()[1].performScrollTo().replaceTextVerified("zone")
 		compose.runOnIdle { assertEquals(listOf("host", "zone"), manifest.variables?.keys?.toList()) }
 
-		// Rows are re-sorted as a name changes, so these edits check the result by position afterwards.
-		names()[1].performScrollTo().performTextReplacement("ExampleApp")
+		// A row stays where it is while its name is typed, even when the new name sorts elsewhere.
+		names()[1].performScrollTo().replaceTextVerified("ExampleApp")
+		names()[0].assertTextContains("host")
 		compose.runOnIdle { assertEquals(listOf("ExampleApp", "host"), manifest.variables?.keys?.toList()) }
-		names()[0].assertTextContains("ExampleApp")
-		names()[1].assertTextContains("host")
 
-		names()[1].performScrollTo().performTextReplacement("ExampleApp")
+		val declared = mapOf("ExampleApp" to "", "host" to "api.example.test")
+		names()[0].performScrollTo().replaceTextVerified("ExampleApp")
 		compose.onNodeWithText("Another variable already has this name").assertExists()
-		compose.runOnIdle { assertEquals(mapOf("ExampleApp" to ""), manifest.variables) }
+		compose.runOnIdle { assertEquals(declared, manifest.variables) }
 
-		names()[1].performScrollTo().performTextReplacement("1bad")
-		names()[0].assertTextContains("1bad")
+		names()[0].performScrollTo().replaceTextVerified("1bad")
 		compose.onNodeWithText("Use letters, digits and underscores, and do not start with a digit").assertExists()
-		names()[0].performScrollTo().performTextReplacement("")
+		compose.runOnIdle { assertEquals(declared, manifest.variables) }
+		names()[0].performScrollTo().replaceTextVerified("")
 		compose.onNodeWithText("Variable name is required").assertExists()
-		compose.runOnIdle { assertEquals(mapOf("ExampleApp" to ""), manifest.variables) }
+		compose.runOnIdle { assertEquals(declared, manifest.variables) }
 		captureEvidence("project-settings-variables")
 
-		names()[0].performScrollTo().performTextReplacement("alpha")
-		names()[1].assertTextContains("alpha")
+		names()[0].performScrollTo().replaceTextVerified("alpha")
 		compose.runOnIdle { assertEquals(mapOf("ExampleApp" to "", "alpha" to "api.example.test"), manifest.variables) }
 
 		compose.onAllNodesWithText("Delete variable")[0].performScrollTo().performClick()
@@ -153,6 +151,17 @@ class ProjectSettingsScreenTest {
 		show()
 		compose.onAllNodes(hasSetTextAction() and hasText("Variable name"))[0].assertTextContains("alpha")
 		compose.onAllNodes(hasSetTextAction() and hasText("Default value"))[1].assertTextContains("z")
+	}
+
+	@Test
+	fun `a variable name that is invalid in the project is flagged and kept through other edits`() {
+		manifest = manifest.copy(variables = mapOf("1bad" to "keep", "good" to "x"))
+		show()
+		compose.onNodeWithText("Use letters, digits and underscores, and do not start with a digit").assertExists()
+		compose.onAllNodes(hasSetTextAction() and hasText("Default value"))[1].performScrollTo().replaceTextVerified("y")
+		compose.runOnIdle { assertEquals(mapOf("1bad" to "keep", "good" to "y"), manifest.variables) }
+		compose.onAllNodes(hasSetTextAction() and hasText("Variable name"))[1].performScrollTo().replaceTextVerified("better")
+		compose.runOnIdle { assertEquals(mapOf("1bad" to "keep", "better" to "y"), manifest.variables) }
 	}
 
 	@Test
