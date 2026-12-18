@@ -218,25 +218,31 @@ jobs:
       - name: Build, smoke test, and archive moq-mcp
         working-directory: server
         run: |
+          scripts/stamp-build-info.sh "${{ needs.preflight.outputs.version }}" "${GITHUB_SHA}"
           swift build -c release --product moq-mcp
           BIN_DIR="$(swift build -c release --show-bin-path)"
-          # Protocol smoke test: an initialize request must get a well-formed JSON-RPC reply,
-          # and nothing but that reply may reach stdout. moq-mcp keeps running after replying
-          # (it's a long-lived stdio server), so bound its lifetime with a FIFO + background
-          # process rather than `timeout`, which isn't reliably present on macOS runners.
+          # Protocol smoke test: initialize must report the release, skills/list must list the
+          # embedded skills, and nothing but JSON-RPC may reach stdout. moq-mcp keeps running
+          # after replying (it's a long-lived stdio server), so bound its lifetime with a FIFO +
+          # background process rather than `timeout`, which isn't reliably present on macOS runners.
           FIFO="${RUNNER_TEMP}/moq-mcp-in.$$"
           mkfifo "${FIFO}"
           OUT_FILE="${RUNNER_TEMP}/moq-mcp-out.$$"
           "${BIN_DIR}/moq-mcp" < "${FIFO}" > "${OUT_FILE}" 2>"${RUNNER_TEMP}/moq-mcp-err.$$" &
           MCP_PID=$!
           exec 3>"${FIFO}"
-          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1.0"}}}' >&3
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"1.0"}}}' >&3
+          printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}' >&3
+          printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"skills/list","params":{}}' >&3
           sleep 3
           exec 3>&-
           kill "${MCP_PID}" 2>/dev/null || true
           wait "${MCP_PID}" 2>/dev/null || true
           rm -f "${FIFO}"
-          grep -q '"serverInfo"' "${OUT_FILE}" || { echo "moq-mcp did not respond to initialize"; cat "${OUT_FILE}"; exit 1; }
+          grep -qF '"serverInfo":{"name":"moqserver-mcp","version":"${{ needs.preflight.outputs.version }}"}' "${OUT_FILE}" \
+            || { echo "moq-mcp did not report the release in initialize"; cat "${OUT_FILE}"; exit 1; }
+          grep -qF '"name":"moqserver-authoring"' "${OUT_FILE}" \
+            || { echo "moq-mcp did not list its skills"; cat "${OUT_FILE}"; exit 1; }
           STAGE="${RUNNER_TEMP}/moq-mcp"
           mkdir -p "${STAGE}"
           cp "${BIN_DIR}/moq-mcp" "${STAGE}/moq-mcp"
@@ -281,25 +287,11 @@ jobs:
       - name: Build, smoke test, and archive moq-author
         working-directory: server
         run: |
+          scripts/stamp-build-info.sh "${{ needs.preflight.outputs.version }}" "${GITHUB_SHA}"
           swift build -c release --product moq-author
           BIN_DIR="$(swift build -c release --show-bin-path)"
-          # Protocol smoke test: an initialize request must get a well-formed JSON-RPC reply,
-          # and nothing but that reply may reach stdout. moq-author keeps running after replying
-          # (it's a long-lived stdio server), so bound its lifetime with a FIFO + background
-          # process rather than `timeout`, which isn't reliably present on macOS runners.
-          FIFO="${RUNNER_TEMP}/moq-author-in.$$"
-          mkfifo "${FIFO}"
-          OUT_FILE="${RUNNER_TEMP}/moq-author-out.$$"
-          "${BIN_DIR}/moq-author" < "${FIFO}" > "${OUT_FILE}" 2>"${RUNNER_TEMP}/moq-author-err.$$" &
-          MCP_PID=$!
-          exec 3>"${FIFO}"
-          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1.0"}}}' >&3
-          sleep 3
-          exec 3>&-
-          kill "${MCP_PID}" 2>/dev/null || true
-          wait "${MCP_PID}" 2>/dev/null || true
-          rm -f "${FIFO}"
-          grep -q '"serverInfo"' "${OUT_FILE}" || { echo "moq-author did not respond to initialize"; cat "${OUT_FILE}"; exit 1; }
+          "${BIN_DIR}/moq-author" --version | grep -qF "${{ needs.preflight.outputs.version }} (" \
+            || { echo "moq-author --version does not report the release"; exit 1; }
           python3 ../scripts/test_author_cli.py "${BIN_DIR}/moq-author"
           STAGE="${RUNNER_TEMP}/moq-author"
           mkdir -p "${STAGE}"

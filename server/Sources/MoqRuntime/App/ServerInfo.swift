@@ -1,3 +1,4 @@
+import MoqCore
 import Vapor
 
 /// What `GET /_admin/version` reports: the release this binary was built from, when it was
@@ -15,9 +16,7 @@ public struct ServerInfo: Content, Equatable, Sendable {
 
     /// The text `moqserver --version` prints.
     public static var versionDescription: String {
-        guard let version = current.version else { return "unreleased build" }
-        guard let commit = current.commit else { return version }
-        return "\(version) (\(commit.prefix(12)))"
+        BuildInfo.versionDescription
     }
 }
 

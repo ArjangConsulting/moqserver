@@ -56,6 +56,16 @@ struct MoqMCPServerIntegrationTests {
                 ]))
     }
 
+    @Test("a source build reports itself as unreleased")
+    func serverVersion() async throws {
+        let server = try await makeMoqMCPServer()
+        let (clientTransport, serverTransport) = InMemoryTransport.makePair()
+        try await server.start(transport: serverTransport)
+        let client = Client(name: "test-client", version: "1.0", configuration: .init(protocolMode: .handshake))
+        let initialized = try await client.connect(transport: clientTransport)
+        #expect(initialized.serverInfo?.version == "unreleased")
+    }
+
     @Test("an unknown tool is refused as invalid params")
     func unknownTool() async throws {
         let client = try await connectedClient(mode: .handshake)

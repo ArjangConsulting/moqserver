@@ -18,7 +18,7 @@ public func makeMoqMCPServer() async throws -> Server {
 
     let server = Server(
         name: "moqserver-mcp",
-        version: "0.1.0",
+        version: BuildStamp.version ?? "unreleased",
         instructions: """
             Author .moqproj mock-API bundles for moqserver. Typical flow: moq_create_project or \
             moq_open_project, then moq_upsert_endpoint + moq_upsert_variant to build out \

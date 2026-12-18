@@ -1,4 +1,5 @@
 import ArgumentParser
+import MoqCore
 
 /// `moq-author` — the primary `.moqproj` authoring surface for scripts, CI and AI agents alike.
 /// Each subcommand is one atomic operation: open (or create) the project, read or apply exactly
@@ -13,6 +14,7 @@ public struct MoqAuthorCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "moq-author",
         abstract: "Create, inspect, edit and validate .moqproj bundles, one atomic command at a time",
+        version: BuildInfo.versionDescription,
         subcommands: [
             ProjectCommand.self,
             EndpointCommand.self,
