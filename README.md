@@ -8,6 +8,7 @@
 - Multiple response variants selected by `X-Mock-Variant`, request matching, call count, admin override, or content negotiation
 - Request rules (headers, query, cookies, required body, accepted content types), auth simulation, latency, jitter, and packet-loss simulation
 - Scenarios that switch many endpoints at once, declared in the bundle or defined at runtime
+- Project variables: declare `variables:` once and write `{{name}}` in response bodies and header values; override a value per run with `--variable name=value` or `MOQ_VAR_<name>`
 - Isolated runtime sessions (`X-Mock-Session`) so parallel test suites never share state
 - Runtime Admin API, request history, GraphQL per-operation matching, and live reload (`--watch`, `POST /_admin/reload`)
 - Built-in add-ons such as `jwt-claims` and `oauth-mock` ([`docs/ADDONS.md`](docs/ADDONS.md))
@@ -52,6 +53,17 @@ my-api.moqproj/
 
 Start with the canonical project in [`format/examples/sample-app.moqproj`](format/examples/sample-app.moqproj). The machine-readable contract is [`format/schema.json`](format/schema.json), with cross-file rules documented in [`docs/FORMAT_IMPLEMENTATION.md`](docs/FORMAT_IMPLEMENTATION.md).
 
+### Project variables
+
+`project.yml` can declare `variables:`, a map of names to default strings, and a response body or
+header value refers to one as exactly `{{name}}`. A run can override a default without editing the
+bundle: `--variable baseURL=http://10.0.2.2:8080` (repeatable) or `MOQ_VAR_baseURL=...`, with the
+argument winning over the environment, which wins over the default. Values are fixed when the bundle
+loads; the server never derives them from a request, so a URL clients must call back on is set per
+run. An override for a name the bundle does not declare stops startup. See the
+[API guide](docs/API_GUIDE.md#project-variables) and the
+[format reference](docs/FORMAT_IMPLEMENTATION.md#serialization-rules).
+
 ### Streaming response fixtures
 
 A variant can add `stream: {chunk_bytes: 8, interval_ms: 25}` to deliver its
@@ -66,7 +78,7 @@ Fixtures remain unchanged on disk.
 | Product | Supported hosts | Install |
 |---------|-----------------|---------|
 | Server binary | Linux x86_64, macOS 27+ arm64 | Download the matching release archive, verify its `.sha256`, extract, and place `moqserver` on `PATH` |
-| Server container | Any Docker/OCI host supported by the image | `docker pull ghcr.io/arjangconsulting/moqserver/server:<version>` |
+| Server container | Any Docker/OCI host that runs `linux/amd64` images (emulated on Apple Silicon) | `docker pull ghcr.io/arjangconsulting/moqserver/server:<version>` |
 | Authoring CLI (`moq-author`) | Linux x86_64, macOS 27+ arm64 | Download the matching release archive, verify its `.sha256`, extract, and place `moq-author` on `PATH`; see [`docs/AUTHORING_CLI.md`](docs/AUTHORING_CLI.md). This is the recommended way to author bundles, for scripts and AI agents alike |
 | MCP server (`moq-mcp`), maintenance only | Linux x86_64, macOS 27+ arm64 | For MCP clients that cannot run a command. Download the matching release archive, verify its `.sha256`, extract, and register it as a stdio server; see [`server/AGENTS.md`](server/AGENTS.md) |
 | Studio | macOS 27+, Linux | Download the platform package from GitHub Releases |

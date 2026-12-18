@@ -62,8 +62,9 @@ detects their changes, but cannot make uncoordinated external writes transaction
 
 Recovery restores a sole backup if the destination is missing; multiple backups require manual
 recovery. Do not describe the two directory moves as an atomic filesystem exchange: a reader that
-does not take the lock can observe the brief gap. The server loads its project at startup; it does
-not hot-reload authoring changes.
+does not take the lock can observe the brief gap. The server loads its project at startup and again
+on `POST /_admin/reload` or, with `--watch`, when a bundle file changes; it does not otherwise pick
+up authoring changes.
 
 ## Studio modules and workflows
 
@@ -87,6 +88,19 @@ original baseline. Writes with uncertain transport outcomes are not automaticall
 Save completion records the snapshot actually saved. Edits made while the save is in flight remain
 dirty. Recovery actions are available in Tools: retry the format service or reload the project.
 Save As preserves edits separately when resolving a disk conflict.
+
+## Project variables
+
+`project.yml` may declare `variables:` (names to default strings). `MoqCore` resolves them for one
+run, `MoqFormat` renders `{{name}}` references into response header values and textual bodies while
+converting the bundle for serving, and `MoqCLI` supplies the overrides (`--variable name=value`,
+then `MOQ_VAR_<name>`, then the bundle's default) and keeps them for every reload. Rendering is
+byte-level and happens at load, never per request: `MoqRuntime` serves the converted body as is and
+the response never depends on the request, its `Host` or `X-Forwarded-*` headers included. The
+authoring surfaces edit only the defaults: `moq-author variable list|set|remove` and Studio's
+Project variables section, which writes the manifest through `moq-format` (capability
+`project-variables`, which Studio requires). Details: [format contract](docs/FORMAT_IMPLEMENTATION.md#serialization-rules)
+and [API guide](docs/API_GUIDE.md#project-variables).
 
 ## Runtime request flow
 

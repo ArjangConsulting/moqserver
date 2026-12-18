@@ -16,6 +16,7 @@ moqserver automates this by reading your API definition or recorded traffic and 
 - **AI-First Authoring Direction** - Use AI in Studio to analyze APIs, fill gaps, and generate better mocks
 - **Desktop Studio App** - Compose Multiplatform app for authoring and managing `.moqproj` projects
 - **Multiple Responses** - Serve success/error/timeout variants per endpoint
+- **Project Variables** - Declare `variables:` once, refer to them as `{{name}}` in response bodies and header values, and override them per run with `--variable name=value` or `MOQ_VAR_<name>`
 - **Authentication Mocking** - Simulate bearer, basic, API key, OAuth2 auth without real tokens
 - **Simple to Deploy** - Docker container or standalone binary
 
@@ -34,7 +35,7 @@ The planned authoring surface is a desktop Studio app. Provider settings live in
 
 1. User authors endpoints in a `.moqproj` directory bundle (or imports via Studio from OpenAPI/HAR)
 2. Server loads the project: reads `project.yml`, `endpoints/*.yml`, and `fixtures/`
-3. Endpoints stored in memory for fast lookup
+3. Project variables are resolved (default, then `MOQ_VAR_<name>`, then `--variable`) and `{{name}}` references in bodies and header values are rendered once; endpoints are stored in memory for fast lookup. A reload repeats this with the same overrides
 4. HTTP server starts listening
 5. For each incoming request:
    - Validate auth if required
@@ -82,12 +83,27 @@ The planned authoring surface is a desktop Studio app. Provider settings live in
    # Run integration tests against mock API
    ```
 
+4. **Per-Platform URLs in Responses**
+   ```bash
+   swift run moqserver serve --project ./my-api.moqproj --hostname 0.0.0.0 \
+     --variable baseURL=http://10.0.2.2:8080
+   # An Android emulator reaches the host at 10.0.2.2; {{baseURL}} in the bundle becomes that address
+   ```
+
+## Response Templating
+
+Templating is limited to project variables: a flat map of names to strings in `project.yml`, and
+the exact form `{{name}}` in a response body or header value. Values are fixed when the project
+loads, so a response never depends on the request, its `Host` header included. A body served as
+JSON gets values inserted JSON-string-escaped; any other textual body gets them as written. There
+is no escape syntax, no nesting, and no conditionals or generated values such as random emails. A
+reference to an undeclared name is a validation warning and is served as written.
+
 ## Future Directions
 
 - AI-assisted mock generation and API analysis (active direction in Studio)
 - gRPC support (in addition to REST)
 - Webhook simulation
-- Response templating
 - Advanced request matching
 
 ---

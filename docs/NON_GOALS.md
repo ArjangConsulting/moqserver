@@ -49,4 +49,9 @@ An app whose APIs need no per-test state can send no session header and use glob
   rows differ, or increase, on named keys; they do not group, aggregate, join or sort.
 - **Validating a request body against a schema.** Body conditions check individual values a test
   names; they do not validate structure, transform bodies or return extracted values.
+- **Request-dependent or generated response content.** Project variables are fixed strings chosen
+  when the bundle loads. A response never echoes the request, derives a URL from its `Host`, or
+  produces random or computed values; there are no conditionals, loops or escape syntax. Set a
+  per-environment value with `--variable name=value` or `MOQ_VAR_<name>`
+  ([API guide](API_GUIDE.md#project-variables)), or author one variant per case.
 - **Performance or load testing.** The server is built for functional tests and local development.
