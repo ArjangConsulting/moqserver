@@ -91,13 +91,7 @@ public enum InlineBody {
     /// than an opaque `.bin`. Returns nil when there is no content type to go on, leaving the
     /// caller's shape-derived default in place.
     public static func fileExtension(for contentType: String?) -> String? {
-        guard
-            let mediaType = contentType?
-                .split(separator: ";").first?
-                .trimmingCharacters(in: .whitespaces)
-                .lowercased(),
-            !mediaType.isEmpty
-        else { return nil }
+        guard let mediaType = MediaType.essence(of: contentType) else { return nil }
 
         switch mediaType {
         case "application/json", "application/graphql-response+json": return "json"
@@ -122,4 +116,45 @@ public enum InlineBody {
         let trailing = subtype.split(separator: "+").last.map(String.init) ?? ""
         return trailing.isEmpty ? nil : trailing
     }
+}
+
+/// Questions about a `Content-Type` value that decide how a body is handled.
+public enum MediaType {
+    /// The media type without parameters, lowercased: `application/json` for
+    /// `Application/JSON; charset=utf-8`. Nil when there is no media type to go on.
+    public static func essence(of contentType: String?) -> String? {
+        guard
+            let mediaType = contentType?
+                .split(separator: ";").first?
+                .trimmingCharacters(in: .whitespaces)
+                .lowercased(),
+            !mediaType.isEmpty
+        else { return nil }
+        return mediaType
+    }
+
+    /// `application/json` or any `+json` structured syntax suffix.
+    public static func isJSON(_ contentType: String?) -> Bool {
+        guard let mediaType = essence(of: contentType) else { return false }
+        return mediaType == "application/json" || mediaType.hasSuffix("+json")
+    }
+
+    /// Whether the bytes are text a person writes: `text/*`, JSON, XML, JavaScript, GraphQL and
+    /// form-urlencoded. Anything else, and a missing content type, is treated as binary.
+    public static func isTextual(_ contentType: String?) -> Bool {
+        guard let mediaType = essence(of: contentType) else { return false }
+        if mediaType.hasPrefix("text/") || isJSON(mediaType) || mediaType.hasSuffix("+xml") {
+            return true
+        }
+        return textualApplicationTypes.contains(mediaType)
+    }
+
+    private static let textualApplicationTypes: Set<String> = [
+        "application/xml",
+        "application/javascript",
+        "application/x-javascript",
+        "application/ecmascript",
+        "application/graphql",
+        "application/x-www-form-urlencoded",
+    ]
 }
