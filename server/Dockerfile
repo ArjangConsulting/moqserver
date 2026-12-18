@@ -8,6 +8,8 @@ COPY Package.swift Package.resolved ./
 RUN swift package resolve
 COPY skills/ skills/
 COPY Sources/ Sources/
+# SwiftPM validates every target's path, test targets included, even when building one product.
+COPY Tests/ Tests/
 COPY scripts/stamp-build-info.sh scripts/
 # Release images pass both; local builds leave them empty and report an unreleased build.
 ARG MOQSERVER_VERSION=""

@@ -1,6 +1,5 @@
 .build/
 .git/
-Tests/
 *.md
 !skills/*/SKILL.md
 !Sources/MoqMCP/Skills/*.md
