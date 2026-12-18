@@ -56,6 +56,17 @@ struct MoqMCPServerIntegrationTests {
                 ]))
     }
 
+    @Test("an unknown tool is refused as invalid params")
+    func unknownTool() async throws {
+        let client = try await connectedClient(mode: .handshake)
+        do {
+            _ = try await client.callTool(name: "moq_missing")
+            Issue.record("Expected an unknown tool error")
+        } catch let error as MCPError {
+            #expect(error.code == .invalidParams)
+        }
+    }
+
     @Test("a handshake client receives the missing resource URI")
     func missingResource() async throws {
         let client = try await connectedClient(mode: .handshake)

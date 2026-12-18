@@ -64,7 +64,7 @@ private func dispatch(
     case "moq_save_project":
         return try await handleSaveProject(service: service, handle: handle)
     default:
-        throw MCPError.methodNotFound("Unknown tool: \(params.name)")
+        throw MCPError.invalidParams("Unknown tool: \(params.name)")
     }
 }
 
@@ -298,6 +298,8 @@ private func handleSaveProject(service: MoqService, handle: String) async throws
 
 // MARK: - Import
 
+/// Progress is best-effort: only cancellation stops an import. A notification that cannot be
+/// delivered must not turn an import that already merged, and possibly saved, into an error.
 private func handleImport(
     _ params: CallTool.Parameters, service: MoqService, handle: String, task: TaskContext
 ) async throws -> CallTool.Result {
@@ -310,7 +312,7 @@ private func handleImport(
             }
         try Task.checkCancellation()
         await task.setStatusMessage(message)
-        try await task.reportProgress(step, total: 3, message: message)
+        try? await task.reportProgress(step, total: 3, message: message)
     }
     let format = params.name == "moq_import_har" ? "HAR" : "OpenAPI"
     let summary: ImportSummary
@@ -332,7 +334,7 @@ private func handleImport(
         return try toolError(error)
     }
     await task.setStatusMessage("Import complete")
-    try await task.reportProgress(3, total: 3, message: "Import complete")
+    try? await task.reportProgress(3, total: 3, message: "Import complete")
     return try CallTool.Result(
         content: [.text("Imported \(summary.newEndpointCount) new endpoint(s) from \(format)")],
         structuredContent: summary)
