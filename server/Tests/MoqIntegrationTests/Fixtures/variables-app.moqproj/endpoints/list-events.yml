@@ -1,0 +1,12 @@
+id: list-events
+method: GET
+path: /api/v1/events
+variants:
+  - name: stream
+    default: true
+    status: 200
+    headers:
+      Content-Type: "application/x-ndjson"
+    body_file: fixtures/events.ndjson
+    stream:
+      chunk_bytes: 16
