@@ -281,6 +281,7 @@ public struct MoqService: Sendable {
             updateDetails: common.updateDetails ?? true, replaceExistingBodies: common.replaceExistingBodies ?? false)
         let merged = ImportConverter.merge(spec, selection: selection, policy: policy, into: existing)
 
+        try Task.checkCancellation()
         for endpoint in merged.endpoints {
             if existingIDs.contains(endpoint.id) {
                 try await store.updateEndpoint(id: endpoint.id, endpoint)
@@ -295,9 +296,15 @@ public struct MoqService: Sendable {
             warnings: spec.warnings)
     }
 
+    public enum ImportStage: Sendable {
+        case reading, parsing, merging
+    }
+
     public func importHAR(
-        handle: String, input: ImportHARInput, common: ImportInputCommon, autosave: Bool
+        handle: String, input: ImportHARInput, common: ImportInputCommon, autosave: Bool,
+        progress: (@Sendable (ImportStage) async throws -> Void)? = nil
     ) async throws -> ImportSummary {
+        try await progress?(.reading)
         let session = try await session(handle)
         let store = try await session.currentStore()
 
@@ -309,6 +316,7 @@ public struct MoqService: Sendable {
         let names = CredentialNames.forProject(
             await store.currentProject, extraHeaders: input.redactHeaders ?? [],
             extraQueryParameters: input.redactQueryParameters ?? [])
+        try await progress?(.parsing)
         let spec: ParsedSpec
         do {
             spec = try HARImporter.parse(
@@ -317,18 +325,22 @@ public struct MoqService: Sendable {
             throw MoqServiceError.importParseFailed("\(error)")
         }
 
+        try await progress?(.merging)
         let summary = try await applyImport(spec, common: common, store: store)
         try await session.recordMutation(autosave: autosave)
         return summary
     }
 
     public func importOpenAPI(
-        handle: String, input: ImportOpenAPIInput, common: ImportInputCommon, autosave: Bool
+        handle: String, input: ImportOpenAPIInput, common: ImportInputCommon, autosave: Bool,
+        progress: (@Sendable (ImportStage) async throws -> Void)? = nil
     ) async throws -> ImportSummary {
+        try await progress?(.reading)
         let session = try await session(handle)
         let store = try await session.currentStore()
 
         let resolved = try await resolveOpenAPISource(input.source, auth: input.auth?.resolved)
+        try await progress?(.parsing)
         let spec: ParsedSpec
         do {
             spec = try OpenAPIImporter.parse(resolved.content)
@@ -336,6 +348,7 @@ public struct MoqService: Sendable {
             throw MoqServiceError.importParseFailed("\(error)")
         }
 
+        try await progress?(.merging)
         let summary = try await applyImport(spec, common: common, store: store)
         try await session.recordMutation(autosave: autosave)
         return summary

@@ -18,6 +18,39 @@ struct MoqServiceTests {
             defaults: ProjectDefaults(auth: ProjectAuthConfig(type: .none, verify: false), network: NetworkBehavior()))
     }
 
+    @Test("Cancelling before an import writes endpoints leaves the project unchanged")
+    func cancelImportBeforeMutation() async throws {
+        let handle = await service.openSession()
+        let path = tempPath("cancel")
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        _ = try await service.createProject(handle: handle, manifest: manifest(), path: path, force: false)
+        let source = path + ".yaml"
+        defer { try? FileManager.default.removeItem(atPath: source) }
+        try """
+            openapi: 3.0.0
+            info: {title: Example, version: "1"}
+            paths:
+              /items:
+                get:
+                  responses:
+                    "200": {description: OK}
+            """.write(toFile: source, atomically: true, encoding: .utf8)
+        let operation = Task {
+            try await service.importOpenAPI(
+                handle: handle, input: .init(source: source), common: .init(), autosave: true
+            ) { stage in
+                if case .merging = stage {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            }
+        }
+        await #expect(throws: CancellationError.self) {
+            try await operation.value
+        }
+        let project = try await service.describeProject(handle: handle)
+        #expect(project.endpointCount == 0)
+    }
+
     // MARK: - Session lifecycle
 
     @Test("An unopened session raises E_UNKNOWN_SESSION")
