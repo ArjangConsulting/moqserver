@@ -329,6 +329,42 @@ class ProjectRepositoryTest {
     }
 
     @Test
+    fun `project variables survive open, edit, save and reopen`() = test { repo ->
+        val first = tempProjectPath("variables-first")
+        val second = tempProjectPath("variables-second")
+        try {
+            val declared = mapOf("baseURL" to "https://api.example.test", "Empty" to "", "region_1" to "eu \"west\"")
+            val project = MoqProject(
+                parityManifest().copy(variables = declared),
+                listOf(parityEndpoint()),
+                first,
+            )
+            repo.save(project, first)
+
+            val opened = repo.load(first)
+            assertEquals(declared, opened.manifest.variables)
+            val onDisk = File(first, "project.yml").readText()
+            assertTrue("variables:" in onDisk, onDisk)
+            assertTrue("baseURL" in onDisk, onDisk)
+
+            val edited = mapOf("baseURL" to "http://10.0.2.2:8080", "added" to "x")
+            repo.save(opened.copy(manifest = opened.manifest.copy(variables = edited)), second)
+            val reopened = repo.load(second)
+            assertEquals(edited, reopened.manifest.variables)
+            assertEquals(opened.endpoints, reopened.endpoints)
+
+            val cleared = reopened.copy(manifest = reopened.manifest.copy(variables = null))
+            repo.save(cleared, second)
+            val withoutVariables = repo.load(second)
+            assertNull(withoutVariables.manifest.variables)
+            assertTrue("variables" !in File(second, "project.yml").readText())
+        } finally {
+            File(first).deleteRecursively()
+            File(second).deleteRecursively()
+        }
+    }
+
+    @Test
     fun `the fields Studio edits validate cleanly, and blank rows are errors`() {
         val process = process ?: return
         runBlocking {
