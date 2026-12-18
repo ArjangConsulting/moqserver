@@ -225,19 +225,26 @@ jobs:
           # embedded skills, and every line on stdout must be JSON-RPC. moq-mcp keeps running
           # after replying (it's a long-lived stdio server), so bound its lifetime with a FIFO +
           # background process rather than `timeout`, which isn't reliably present on macOS runners.
+          # The SDK answers requests concurrently, so the initialize reply is awaited before the
+          # next request is sent, as a real client does.
           FIFO="${RUNNER_TEMP}/moq-mcp-in.$$"
           mkfifo "${FIFO}"
           OUT_FILE="${RUNNER_TEMP}/moq-mcp-out.$$"
           "${BIN_DIR}/moq-mcp" < "${FIFO}" > "${OUT_FILE}" 2>"${RUNNER_TEMP}/moq-mcp-err.$$" &
           MCP_PID=$!
           exec 3>"${FIFO}"
+          await_reply() {
+            for _ in $(seq 1 60); do
+              if grep -q "\"id\":$1[,}]" "${OUT_FILE}"; then return 0; fi
+              sleep 0.5
+            done
+            return 1
+          }
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"1.0"}}}' >&3
+          await_reply 1 || echo "moq-mcp did not answer initialize"
           printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}' >&3
           printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"skills/list","params":{}}' >&3
-          for _ in $(seq 1 60); do
-            if grep -q '"id":2' "${OUT_FILE}"; then break; fi
-            sleep 0.5
-          done
+          await_reply 2 || echo "moq-mcp did not answer skills/list"
           exec 3>&-
           kill "${MCP_PID}" 2>/dev/null || true
           wait "${MCP_PID}" 2>/dev/null || true
