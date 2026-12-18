@@ -106,7 +106,7 @@ jobs:
           fi
       - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
         with:
-          swift-version: "6.2.4"
+          swift-version: "6.4.4"
           skip-verify-signature: true
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -163,7 +163,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
         with:
-          swift-version: "6.2.4"
+          swift-version: "6.4.4"
           skip-verify-signature: true
       - name: Build, smoke test, and archive server
         working-directory: server
@@ -213,7 +213,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
         with:
-          swift-version: "6.2.4"
+          swift-version: "6.4.4"
           skip-verify-signature: true
       - name: Build, smoke test, and archive moq-mcp
         working-directory: server
@@ -282,7 +282,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
         with:
-          swift-version: "6.2.4"
+          swift-version: "6.4.4"
           skip-verify-signature: true
       - name: Build, smoke test, and archive moq-author
         working-directory: server
@@ -494,7 +494,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
         with:
-          swift-version: "6.2.4"
+          swift-version: "6.4.4"
           skip-verify-signature: true
       - name: Build, smoke test, and archive moq-format
         working-directory: server

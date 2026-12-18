@@ -18,7 +18,7 @@
 
 ## Quick Start
 
-Building the server package requires Swift 6.2.3 or newer on Linux or macOS 15+. CI and releases use Swift 6.2.4.
+Building the server package requires Swift 6.2.3 or newer on Linux or macOS 15+. CI, releases and the Docker image use Swift 6.4.4, and CI also tests the 6.2.4 minimum.
 
 ```bash
 git clone https://github.com/ArjangConsulting/moqserver.git

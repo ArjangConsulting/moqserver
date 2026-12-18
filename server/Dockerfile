@@ -1,8 +1,8 @@
-# Base images are pinned by tag and digest; Dependabot (docker ecosystem) bumps both together.
-# The Swift version matches CI and release builds (swift-actions/setup-swift 6.2.4).
+# Base images are pinned by tag and digest. Dependabot refreshes digests, but the Swift version
+# moves only by hand, together with every swift-version in .github/workflows (currently 6.4.4).
 
 # Build stage
-FROM swift:6.4.3-jammy@sha256:a76121ceda0315af40b7c15e71a8447248a318787b0d8b41b212a2812279542f AS builder
+FROM swift:6.4.4-jammy@sha256:4249be9d1cdb1bd41d99d0c47c3df8f8bbeb5e89d844ccbe5875c23eb38b43f7 AS builder
 WORKDIR /app
 COPY Package.swift Package.resolved ./
 RUN swift package resolve

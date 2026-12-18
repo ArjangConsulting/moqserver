@@ -20,6 +20,14 @@ updates:
     patterns:
       - '*'
     multi-ecosystem-group: dependencies
+    # The Swift image tag must match the swift-version every workflow installs, so toolchain
+    # upgrades are made by hand across both. Digest refreshes for the same tag still arrive.
+    ignore:
+      - dependency-name: swift
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
   - package-ecosystem: gradle
     directory: /studio
     patterns:
