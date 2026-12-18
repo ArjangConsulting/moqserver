@@ -63,9 +63,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: server/.build
-          key: swiftpm-${{ runner.os }}-6.4.4-${{ hashFiles('server/Package.resolved', 'server/Package.swift') }}
+          key: swiftpm-vapor5-${{ runner.os }}-6.4.4-${{ hashFiles('server/Package.resolved', 'server/Package.swift') }}
           restore-keys: |
-            swiftpm-${{ runner.os }}-6.4.4-
+            swiftpm-vapor5-${{ runner.os }}-6.4.4-
 
       - name: Build server
         run: swift build
