@@ -19,6 +19,9 @@ public struct ProjectManifest: Codable, Sendable, Equatable {
     /// Header and query parameter names this API uses for credentials, on top of the built-in
     /// lists, and built-in names it uses for something else. See ``CredentialNames``.
     public let redact: ProjectRedaction?
+    /// Project variables, name to default value. A response body or header value refers to one
+    /// as exactly `{{name}}`. See ``ProjectVariables`` and ``ResponseTemplate``.
+    public let variables: [String: String]?
 
     public init(
         version: String = "1",
@@ -28,7 +31,8 @@ public struct ProjectManifest: Codable, Sendable, Equatable {
         globalRules: GlobalRules? = nil,
         addons: [String: AnyCodableValue]? = nil,
         scenarios: [String: ProjectScenario]? = nil,
-        redact: ProjectRedaction? = nil
+        redact: ProjectRedaction? = nil,
+        variables: [String: String]? = nil
     ) {
         self.version = version
         self.name = name
@@ -38,6 +42,7 @@ public struct ProjectManifest: Codable, Sendable, Equatable {
         self.addons = addons
         self.scenarios = scenarios
         self.redact = redact
+        self.variables = variables
     }
 
     enum CodingKeys: String, CodingKey {
@@ -46,6 +51,21 @@ public struct ProjectManifest: Codable, Sendable, Equatable {
         case addons
         case scenarios
         case redact
+        case variables
+    }
+
+    /// This manifest with `addons` replaced and every other field kept.
+    public func replacing(addons: [String: AnyCodableValue]?) -> ProjectManifest {
+        ProjectManifest(
+            version: version, name: name, description: description, defaults: defaults, globalRules: globalRules,
+            addons: addons, scenarios: scenarios, redact: redact, variables: variables)
+    }
+
+    /// This manifest with `variables` replaced and every other field kept.
+    public func replacing(variables: [String: String]?) -> ProjectManifest {
+        ProjectManifest(
+            version: version, name: name, description: description, defaults: defaults, globalRules: globalRules,
+            addons: addons, scenarios: scenarios, redact: redact, variables: variables)
     }
 }
 
