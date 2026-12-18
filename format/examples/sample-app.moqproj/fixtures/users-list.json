@@ -9,5 +9,6 @@
       "name": "Another User"
     }
   ],
-  "total": 2
+  "total": 2,
+  "self": "{{baseURL}}/api/v1/users"
 }
