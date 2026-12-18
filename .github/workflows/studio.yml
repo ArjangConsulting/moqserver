@@ -187,6 +187,14 @@ jobs:
         with:
           cache-provider: basic
 
+      # The app image bundles moq-format, which createDistributable builds with `swift build`; the
+      # server package needs Swift 6.4.4, newer than the runner image's default toolchain.
+      - name: Set up Swift
+        uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
+        with:
+          swift-version: "6.4.4"
+          skip-verify-signature: true
+
       # Validates the native macOS packaging path (app image) without signing.
       - name: Build distributable app image
         run: ./gradlew :composeApp:createDistributable
