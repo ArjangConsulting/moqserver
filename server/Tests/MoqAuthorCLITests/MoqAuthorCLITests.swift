@@ -84,6 +84,44 @@ struct MoqAuthorCLITests {
         #expect(!(try String(contentsOfFile: manifestPath, encoding: .utf8).contains("jwt-claims")))
     }
 
+    @Test("variable set, list and remove edit variables: in project.yml and report failures")
+    func variableSetListRemove() async throws {
+        let path = tempPath("variable")
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var create = try ProjectCreateCommand.parse(["--path", path, "--name", "Variables"])
+        try await create.run()
+        let manifestPath = (path as NSString).appendingPathComponent("project.yml")
+
+        var set = try VariableSetCommand.parse(
+            ["--project", path, "--name", "baseURL", "--value", "http://api.example.test"])
+        try await set.run()
+        var empty = try VariableSetCommand.parse(["--project", path, "--name", "region", "--value", ""])
+        try await empty.run()
+        var replace = try VariableSetCommand.parse(
+            ["--project", path, "--name", "baseURL", "--value", "http://localhost:8080"])
+        try await replace.run()
+        let written = try String(contentsOfFile: manifestPath, encoding: .utf8)
+        #expect(written.contains("variables:"))
+        #expect(written.contains("http://localhost:8080"))
+        #expect(!written.contains("api.example.test"))
+
+        var list = try VariableListCommand.parse(["--project", path])
+        try await list.run()
+
+        var badName = try VariableSetCommand.parse(["--project", path, "--name", "1st", "--value", "x"])
+        await #expect(throws: ExitCode.failure) { try await badName.run() }
+        var badValue = try VariableSetCommand.parse(["--project", path, "--name", "ok", "--value", "a\nb"])
+        await #expect(throws: ExitCode.failure) { try await badValue.run() }
+        var missing = try VariableRemoveCommand.parse(["--project", path, "--name", "nope"])
+        await #expect(throws: ExitCode.failure) { try await missing.run() }
+
+        var remove = try VariableRemoveCommand.parse(["--project", path, "--name", "baseURL"])
+        try await remove.run()
+        var removeLast = try VariableRemoveCommand.parse(["--project", path, "--name", "region"])
+        try await removeLast.run()
+        #expect(!(try String(contentsOfFile: manifestPath, encoding: .utf8).contains("variables:")))
+    }
+
     @Test("variant upsert reports replaced, not created, on a case-only re-upsert")
     func variantUpsertReportsReplacement() async throws {
         let path = tempPath("replace")

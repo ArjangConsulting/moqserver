@@ -118,4 +118,8 @@ public enum DiagnosticCode: String, Sendable, Equatable {
     case blankAcceptedContentType = "E_BLANK_ACCEPTED_CONTENT_TYPE"
     case blankRedactName = "E_BLANK_REDACT_NAME"
     case protectedRedactException = "E_PROTECTED_REDACT_EXCEPTION"
+    case invalidVariableName = "E_INVALID_VARIABLE_NAME"
+    case invalidVariableValue = "E_INVALID_VARIABLE_VALUE"
+    case undeclaredVariable = "W_UNDECLARED_VARIABLE"
+    case invalidHeaderValue = "E_INVALID_HEADER_VALUE"
 }

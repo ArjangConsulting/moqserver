@@ -1,0 +1,13 @@
+id: get-profile
+method: GET
+path: /api/v1/profile
+variants:
+  - name: ok
+    default: true
+    status: 200
+    headers:
+      Content-Type: "application/json"
+    body:
+      email: "user@example.com"
+      self: "{{baseURL}}/api/v1/profile"
+      avatar: "{{cdnURL}}/avatars/1.png"

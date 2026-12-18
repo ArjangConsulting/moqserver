@@ -1,3 +1,4 @@
+import HTTPTypes
 import Logging
 import MoqCore
 import Vapor
@@ -89,7 +90,7 @@ public struct AdminHandler: Sendable {
     public func setVariant(req: Request) async throws -> MessageResponse {
         try requireAdminAuth(req: req)
         let (endpoint, keyString, _) = try await resolveEndpoint(req: req)
-        let body = try req.content.decode(SetVariantRequest.self)
+        let body = try await req.content.decode(SetVariantRequest.self)
 
         guard let variant = endpoint.variants.first(where: { $0.matchesIdentifier(body.variant) }) else {
             throw Abort(.badRequest, reason: "Variant '\(body.variant)' not found for \(keyString)")
@@ -152,13 +153,13 @@ public struct AdminHandler: Sendable {
         let catchall = req.parameters.getCatchall().joined(separator: "/")
         let pathSegments: String
         let subresource: ResolvedSubresource
-        if (req.method == .PUT || req.method == .DELETE) && (catchall == "variant" || catchall.hasSuffix("/variant")) {
+        if (req.method == .put || req.method == .delete) && (catchall == "variant" || catchall.hasSuffix("/variant")) {
             pathSegments = String(catchall.dropLast("/variant".count))
             subresource = .variant
-        } else if req.method == .DELETE && (catchall == "state" || catchall.hasSuffix("/state")) {
+        } else if req.method == .delete && (catchall == "state" || catchall.hasSuffix("/state")) {
             pathSegments = String(catchall.dropLast("/state".count))
             subresource = .state
-        } else if req.method == .DELETE && (catchall == "call-count" || catchall.hasSuffix("/call-count")) {
+        } else if req.method == .delete && (catchall == "call-count" || catchall.hasSuffix("/call-count")) {
             pathSegments = String(catchall.dropLast("/call-count".count))
             subresource = .callCount
         } else {
@@ -260,9 +261,9 @@ public struct AdminHandler: Sendable {
         }
 
         logger.warning("Admin auth failed for \(req.method) \(req.url.path)")
-        var headers = HTTPHeaders()
+        var headers = HTTPFields()
         for challenge in challenges {
-            headers.add(name: "WWW-Authenticate", value: challenge)
+            headers.append(HTTPField(name: .wwwAuthenticate, value: challenge))
         }
         throw Abort(.unauthorized, headers: headers, reason: "Admin authorization required")
     }

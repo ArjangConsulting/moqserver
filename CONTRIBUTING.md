@@ -11,9 +11,12 @@ Thanks for considering a contribution to `moqserver`.
 
 ## Requirements
 
-- Swift 5.10 or newer for the server.
+- Swift 6.4.4 or newer for the server and the Apple test-support package (Xcode 27.3 on macOS).
+- Linux or macOS 27+ for the server package, which builds `moqserver`, `moq-author`, `moq-format` and `moq-mcp`. Studio bundles `moq-format`, so building or packaging Studio on a Mac needs macOS 27 too. The Apple test-support package (repository root `Package.swift`) still builds on older macOS.
 - JDK 21 for Studio builds and tests.
 - Docker is optional for image validation.
+
+CI runs the macOS jobs that build the server package only when the `MACOS_27_RUNNER` repository variable names a runner with macOS 27; otherwise they are skipped with a notice. Until it is set, run `make test` on a macOS 27 machine before pushing server changes.
 
 ## Development Commands
 

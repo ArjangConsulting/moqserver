@@ -1,0 +1,11 @@
+id: create-session
+method: POST
+path: /api/v1/sessions
+variants:
+  - name: created
+    default: true
+    status: 201
+    headers:
+      Content-Type: "text/plain"
+      Location: "{{baseURL}}/api/v1/sessions/1"
+    body: "Session created at {{baseURL}}/api/v1/sessions/1"

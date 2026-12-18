@@ -4,6 +4,10 @@ This guide documents how to run `moqserver`, configure it, and use its runtime A
 
 ## 1. Running the Server
 
+The server runs on Linux, in the container image, and natively on macOS 27 or later; the macOS
+release archives and a source build on a Mac need macOS 27. On an older Mac, use the container
+image ([Docker usage](#12-docker-usage)).
+
 From source:
 
 ```bash
@@ -52,6 +56,7 @@ Supported `serve` flags:
 | `--tls-cert`, `--tls-key` | No | — | Serve HTTPS with this PEM certificate chain and private key (both required together), for apps that enforce HTTPS |
 | `--session-idle-timeout` | No | `1800` | Seconds an unused runtime session lives; `0` keeps sessions until deleted |
 | `--watch` | No | off | Reload the bundle when any of its files change; `POST /_admin/reload` reloads on demand either way |
+| `--variable` | No | — | Override a [project variable](#project-variables) for this run, as `name=value`. Repeatable |
 
 For local HTTPS, a self-signed certificate is enough when the test device trusts it:
 
@@ -64,6 +69,50 @@ moqserver serve --project my-api.moqproj --tls-cert cert.pem --tls-key key.pem
 The server validates the project before binding the port. If there are validation errors it prints them and exits without starting. It then starts the add-ons the bundle enables (see [ADDONS.md](ADDONS.md)); an add-on that refuses its config or bind address also stops startup.
 
 At the default `info` level, every matched request logs one access-log line — `METHOD path → status (endpoint=... variant=...)` — so "did the app actually call this endpoint, and which variant did it get?" is answerable from the server's own output. An unmatched request logs at `warning`. Pass `--log-level debug` for finer per-request detail (request routing, variant-selection reasoning, applied delay); `--log-level warning` or higher silences the access log.
+
+### Project variables
+
+A bundle can declare variables in `project.yml` and refer to them as `{{name}}` in response bodies
+and header values ([format reference](FORMAT_IMPLEMENTATION.md#serialization-rules)):
+
+```yaml
+variables:
+  baseURL: "http://localhost:8080"
+```
+
+```yaml
+    headers:
+      Content-Type: application/json
+      Location: "{{baseURL}}/api/v1/users/42"
+    body:
+      self: "{{baseURL}}/api/v1/users/42"
+```
+
+Each run can override a default without editing the bundle, with `--variable name=value` (repeat it
+for several) or an environment variable `MOQ_VAR_<name>`. An argument wins over the environment,
+which wins over the default. Startup fails when an override names a variable the bundle does not
+declare (exit code 1), or when an argument has no `=`, appears twice, or has an invalid name or a
+control character in its value (exit code 64). The server prints the overridden names and
+where each came from, never the values. Overrides are never written to the bundle, and a reload
+(`POST /_admin/reload` or `--watch`) keeps them while picking up changed defaults; a reload of a
+bundle that no longer declares an overridden variable fails and the previous version keeps serving.
+
+Values are fixed when the bundle loads, not taken from each request: the server does not see the
+`Host` header a client sent, so a URL a client must call back on is set per run. An Android emulator
+reaches the host machine at `10.0.2.2`:
+
+```bash
+moqserver serve --project my-api.moqproj --hostname 0.0.0.0 --variable baseURL=http://10.0.2.2:8080
+```
+
+The same override from the environment:
+
+```bash
+MOQ_VAR_baseURL=http://10.0.2.2:8080 moqserver serve --project my-api.moqproj --hostname 0.0.0.0
+```
+
+`moqserver validate` takes the same `--variable` option and environment, and also reports an override
+the bundle cannot take.
 
 ## 2. Project Format (`.moqproj`)
 
@@ -154,7 +203,10 @@ cd server
 swift run moqserver validate --project ../path/to/my-api.moqproj
 ```
 
-Exits `0` if valid. Exits non-zero and prints diagnostics if there are errors or warnings.
+Exits `0` when there are no errors; warnings are printed but do not fail. Exits `1` and prints
+diagnostics if there are errors, and `64` for a malformed `--variable` or `MOQ_VAR_` entry. It also resolves [variables](#project-variables) and converts the
+bundle as `serve` would, with the same `--variable name=value` and `MOQ_VAR_<name>` overrides, so an
+override for an undeclared variable is an error here too.
 
 ## 4. What Endpoints Are Served
 
@@ -513,6 +565,16 @@ admin:
 
 ## 12. Docker Usage
 
+Release images are published as `ghcr.io/arjangconsulting/moqserver/server:<version>` for
+`linux/amd64` only; on Apple Silicon Docker runs them under emulation. With no
+arguments, the image serves `/app/project.moqproj` on `0.0.0.0:8080`:
+
+```bash
+docker run --rm -p 8080:8080 \
+  -v "$PWD/my-api.moqproj:/app/project.moqproj:ro" \
+  ghcr.io/arjangconsulting/moqserver/server:<version>
+```
+
 Build and run the server image directly:
 
 ```bash
@@ -534,6 +596,17 @@ docker run --rm -p 8080:8080 \
     --config /app/config.yaml \
     --hostname 0.0.0.0 \
     --port 8080
+```
+
+With a [project variable](#project-variables) overridden for the port the host publishes. The image's
+default command already serves `/app/project.moqproj`, and `MOQ_VAR_` variables reach it through
+`-e`:
+
+```bash
+docker run --rm -p 9090:8080 \
+  -e MOQ_VAR_baseURL=http://localhost:9090 \
+  -v "$PWD/my-api.moqproj:/app/project.moqproj:ro" \
+  moqserver
 ```
 
 Docker Compose (from `server/` directory):

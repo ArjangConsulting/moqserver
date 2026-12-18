@@ -85,7 +85,8 @@ struct RequestRulesFormatTests {
         let rules = RequestRules(requiresBody: true, acceptedContentTypes: ["application/json"])
         let runtime = try ProjectToRuntimeConverter.convertEndpoint(
             endpoint(rules: rules), defaults: project(endpoint(rules: rules)).manifest.defaults,
-            projectPath: "/tmp/rules.moqproj")
+            projectPath: "/tmp/rules.moqproj",
+            variables: try ProjectVariables.resolve(declared: nil, overrides: VariableOverrides()))
         #expect(runtime.requiresBody)
         #expect(runtime.acceptedContentTypes == ["application/json"])
     }

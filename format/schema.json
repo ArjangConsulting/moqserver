@@ -498,6 +498,16 @@
         },
         "redact": {
           "$ref": "#/$defs/redaction"
+        },
+        "variables": {
+          "type": "object",
+          "$comment": "Project variables: name to default value. A response body or header value refers to one as exactly {{name}}; there is no escape syntax and no nesting. A reference to an undeclared name is a validation warning and is served as written. The server can override a default when it starts; overrides are never written to the bundle.",
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "required": [

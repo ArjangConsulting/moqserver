@@ -142,10 +142,13 @@ jobs:
           path: studio/build/reports/kover/report.xml
           if-no-files-found: error
 
+  # The app image bundles moq-format, built from the server package, which needs macOS 27 and its
+  # SDK. Hosted macos-latest runners are older, so this job runs on the runner label in the
+  # MACOS_27_RUNNER repository variable and is skipped, with a notice, while that variable is empty.
   package-macos:
     needs: lint
-
-    runs-on: macos-latest
+    if: ${{ vars.MACOS_27_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ${{ vars.MACOS_27_RUNNER || 'macos-latest' }}
     timeout-minutes: 60
 
     defaults:
@@ -187,6 +190,26 @@ jobs:
         with:
           cache-provider: basic
 
+      # The app image bundles moq-format, which createDistributable builds with `swift build`; the
+      # server package needs Swift 6.4.4, newer than the runner image's default toolchain.
+      - name: Set up Swift
+        uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
+        with:
+          swift-version: "6.4.4"
+          skip-verify-signature: true
+
       # Validates the native macOS packaging path (app image) without signing.
       - name: Build distributable app image
         run: ./gradlew :composeApp:createDistributable
+
+  macos-runner-notice:
+    needs: lint
+    if: ${{ vars.MACOS_27_RUNNER == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Report the skipped macOS packaging job
+        run: |
+          MESSAGE="Studio's macOS packaging was skipped: set the MACOS_27_RUNNER repository variable to a runner label with macOS 27 to run it."
+          echo "::notice title=macOS 27 runner not configured::${MESSAGE}"
+          echo "${MESSAGE}" >> "${GITHUB_STEP_SUMMARY}"

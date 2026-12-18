@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqAddonKit
 @testable import MoqAddons
@@ -10,24 +11,25 @@ import XCTVapor
 @testable import MoqRuntime
 
 struct OAuthMockAddonTests {
-    private let form: HTTPHeaders = ["Content-Type": "application/x-www-form-urlencoded"]
+    private let form: TestHeaders = ["Content-Type": "application/x-www-form-urlencoded"]
 
     @Test("oauth-mock serves the same endpoints at /_addons/oauth-mock and the /_auth alias")
     func mountedAtBothPrefixes() async throws {
         let config = ServerConfig(auth: .init(oauth2Tokens: ["configured-token"]))
         let app = try await buildApp(store: InMemoryMockStore(), config: config)
+        defer { await app.shutdownAfterTest() }
         for path in ["/_addons/oauth-mock/token", "/_auth/token"] {
-            try await app.testing().test(
-                .POST, path, headers: form,
-                body: ByteBuffer(string: "grant_type=client_credentials&client_id=a&client_secret=b")
+            try await app.test(
+                .post, path, headers: form,
+                body: Data(string: "grant_type=client_credentials&client_id=a&client_secret=b")
             ) { res async in
                 #expect(res.status == .ok)
                 #expect(res.headers.first(name: "Cache-Control") == "no-store")
                 #expect(res.body.string.contains("configured-token"))
             }
         }
-        try await app.testing().test(
-            .GET, "/_addons/oauth-mock/authorize?response_type=code&redirect_uri=http://localhost/callback&state=s1"
+        try await app.test(
+            .get, "/_addons/oauth-mock/authorize?response_type=code&redirect_uri=http://localhost/callback&state=s1"
         ) { res async in
             #expect(res.status == .found)
             #expect(
@@ -35,20 +37,19 @@ struct OAuthMockAddonTests {
             )
             #expect(res.headers.first(name: "Location")?.hasSuffix("&state=s1") == true)
         }
-        try await app.asyncShutdown()
     }
 
     @Test("The token endpoint accepts a JSON body")
     func jsonBody() async throws {
         let app = try await buildApp(store: InMemoryMockStore())
-        try await app.testing().test(
-            .POST, "/_auth/token", headers: ["Content-Type": "application/json"],
-            body: ByteBuffer(string: #"{"grant_type":"password","username":"u","password":"p","scope":"read"}"#)
+        defer { await app.shutdownAfterTest() }
+        try await app.test(
+            .post, "/_auth/token", headers: ["Content-Type": "application/json"],
+            body: Data(string: #"{"grant_type":"password","username":"u","password":"p","scope":"read"}"#)
         ) { res async in
             #expect(res.status == .ok)
             #expect(res.body.string.contains(#""scope":"read""#))
         }
-        try await app.asyncShutdown()
     }
 
     @Test("A caller-supplied oauth-mock replaces the default one")
@@ -57,12 +58,12 @@ struct OAuthMockAddonTests {
         let app = try await buildApp(
             store: InMemoryMockStore(), config: ServerConfig(auth: .init(oauth2Tokens: ["from-config"])),
             addons: ActiveAddons([supplied]))
-        try await app.testing().test(
-            .POST, "/_auth/token", headers: form, body: ByteBuffer(string: "grant_type=refresh_token&refresh_token=r")
+        defer { await app.shutdownAfterTest() }
+        try await app.test(
+            .post, "/_auth/token", headers: form, body: Data(string: "grant_type=refresh_token&refresh_token=r")
         ) { res async in
             #expect(res.body.string.contains("supplied"))
         }
-        try await app.asyncShutdown()
     }
 }
 

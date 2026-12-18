@@ -78,8 +78,8 @@ private object ProjectSettingsStrings {
 }
 
 /**
- * Edits `project.yml`: name and description, defaults, project-wide request rules, add-ons and
- * scenarios. Add-on configs are edited as JSON, since each add-on owns its format.
+ * Edits `project.yml`: name and description, defaults, project-wide request rules, add-ons,
+ * project variables and scenarios. Add-on configs are edited as JSON, since each add-on owns its format.
  */
 @Composable
 internal fun ProjectSettingsScreen(
@@ -97,6 +97,10 @@ internal fun ProjectSettingsScreen(
 		GlobalRulesSection(manifest = manifest, onUpdateManifest = onUpdateManifest)
 		RedactSection(manifest = manifest, onUpdateManifest = onUpdateManifest)
 		AddonsSection(manifest = manifest, onUpdateManifest = onUpdateManifest)
+		VariablesSection(
+			variables = manifest.variables.orEmpty(),
+			onUpdate = { onUpdateManifest(manifest.withVariables(it)) },
+		)
 		ScenariosSection(
 			scenarios = manifest.scenarios.orEmpty(),
 			endpoints = endpoints,

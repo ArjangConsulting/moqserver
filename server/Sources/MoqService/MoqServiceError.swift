@@ -1,3 +1,4 @@
+import MoqCore
 import MoqFormat
 
 /// Errors `MoqService` raises that aren't already covered by `ProjectStoreError` / `ProjectLoadError`.
@@ -13,6 +14,11 @@ public enum MoqServiceError: Error, CustomStringConvertible, Equatable, Sendable
     /// An add-on id or config that validation refuses; `code` is the validator's, e.g. `E_UNKNOWN_ADDON`.
     case addonRejected(code: String, message: String)
     case addonInUse(id: String, endpointIDs: [String])
+    /// A variable name that doesn't match ``ProjectVariables/namePattern``.
+    case invalidVariableName(String)
+    /// A variable value with a control character. Names the variable, never the value.
+    case invalidVariableValue(name: String)
+    case variableNotFound(String)
 
     public var description: String {
         switch self {
@@ -39,6 +45,15 @@ public enum MoqServiceError: Error, CustomStringConvertible, Equatable, Sendable
             return
                 "Add-on \"\(id)\" is still used by request_match.addons in: \(endpointIDs.joined(separator: ", ")). "
                 + "Remove those matches first."
+        case .invalidVariableName(let name):
+            return "Variable name \"\(name)\" must start with a letter or underscore and contain only "
+                + "letters, digits and underscores (\(ProjectVariables.namePattern))."
+        case .invalidVariableValue(let name):
+            return "The value for variable \"\(name)\" contains a control character (tab, line break or NUL). "
+                + "Use a value on a single line without control characters."
+        case .variableNotFound(let name):
+            return
+                "No variable named \"\(name)\" is declared in project.yml. Run `variable list` to see the declared names."
         }
     }
 
@@ -56,6 +71,9 @@ public enum MoqServiceError: Error, CustomStringConvertible, Equatable, Sendable
         case .importFetchFailed: return "E_IMPORT_FETCH_FAILED"
         case .addonRejected(let code, _): return code
         case .addonInUse: return "E_ADDON_IN_USE"
+        case .invalidVariableName: return "E_INVALID_VARIABLE_NAME"
+        case .invalidVariableValue: return "E_INVALID_VARIABLE_VALUE"
+        case .variableNotFound: return "E_VARIABLE_NOT_FOUND"
         }
     }
 }

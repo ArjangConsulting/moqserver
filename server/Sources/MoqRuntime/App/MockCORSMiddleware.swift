@@ -1,3 +1,4 @@
+import HTTPTypes
 import Logging
 import Vapor
 
@@ -10,37 +11,37 @@ private let logger = Logger(label: "moqserver.runtime.MockCORSMiddleware")
 ///
 /// Off by default: it also opens `/_admin` to any page the browser loads, so enable it only on
 /// a machine you trust or together with admin credentials.
-struct MockCORSMiddleware: AsyncMiddleware {
+struct MockCORSMiddleware: Middleware {
     static let allowedMethods = "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS"
     static let preflightMaxAge = "600"
 
-    func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
+    func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
         guard let origin = request.headers.first(name: .origin) else {
             return try await next.respond(to: request)
         }
 
         let isPreflight =
-            request.method == .OPTIONS && request.headers.first(name: .accessControlRequestMethod) != nil
-        let response: Response
+            request.method == .options && request.headers.first(name: .accessControlRequestMethod) != nil
+        var response: Response
         if isPreflight {
             logger.debug("Answering CORS preflight for \(request.url.path) from \(origin)")
             response = Response(status: .noContent)
-            response.headers.replaceOrAdd(name: .accessControlAllowMethods, value: Self.allowedMethods)
+            response.headers[.accessControlAllowMethods] = Self.allowedMethods
             if let requested = request.headers.first(name: .accessControlRequestHeaders) {
-                response.headers.replaceOrAdd(name: .accessControlAllowHeaders, value: requested)
+                response.headers[.accessControlAllowHeaders] = requested
             }
-            response.headers.replaceOrAdd(name: .accessControlMaxAge, value: Self.preflightMaxAge)
+            response.headers[.accessControlMaxAge] = Self.preflightMaxAge
         } else {
             response = try await next.respond(to: request)
             // `*` is literal, not a wildcard, on credentialed requests, so name each header.
-            let exposed = Set(response.headers.map { $0.name.lowercased() }).sorted()
+            let exposed = Set(response.headers.map(\.name.canonicalName)).sorted()
             if !exposed.isEmpty {
-                response.headers.replaceOrAdd(name: .accessControlExpose, value: exposed.joined(separator: ", "))
+                response.headers[.accessControlExposeHeaders] = exposed.joined(separator: ", ")
             }
         }
-        response.headers.replaceOrAdd(name: .accessControlAllowOrigin, value: origin)
-        response.headers.replaceOrAdd(name: .accessControlAllowCredentials, value: "true")
-        response.headers.add(name: .vary, value: "Origin")
+        response.headers[.accessControlAllowOrigin] = origin
+        response.headers[.accessControlAllowCredentials] = "true"
+        response.headers.append(HTTPField(name: .vary, value: "Origin"))
         return response
     }
 }

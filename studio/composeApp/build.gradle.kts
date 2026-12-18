@@ -123,8 +123,8 @@ compose.desktop {
             macOS {
                 bundleID = "com.moqserver.studio"
                 appCategory = "public.app-category.developer-tools"
-                // The bundled moq-format helper is built for macOS 15, the MCP Swift SDK's minimum.
-                minimumSystemVersion = "15.0"
+                // The bundled moq-format helper comes from the server package, which needs macOS 27.
+                minimumSystemVersion = "27.0"
                 iconFile.set(project.file(macAppIconFile))
                 infoPlist {
                     extraKeysRawXml =

@@ -512,6 +512,12 @@ header was not sent. `scheme` compares case-insensitively. `fingerprint` is the 
 value; `fingerprintOf` is a credential the server fingerprints for you (the token without
 `Bearer `). `equals` is refused (`400`) for credential headers, which store no value.
 
+The server never sees a request's `Host` header. Vapor 5's HTTP server moves it out of the header
+fields into the request authority, which it does not pass on, so `Host` is missing from
+`requestHeaders`, a `HeaderPredicate` on `Host` only ever matches `present: false`, and a
+`header:Host` key in `distinct` or `increasing` finds no value on any row. `X-Forwarded-Host` and
+every other header are recorded as sent.
+
 A `QueryPredicate` is `{name, present?, equals?, fingerprint?, fingerprintOf?}`, with the same rules
 applied to one occurrence of a query parameter. Names compare case-sensitively and values are
 compared after percent-decoding. `equals` is refused (`400`) for
@@ -648,6 +654,14 @@ arrays are summarized, redacted values print as `<redacted>`).
 Limits: at most 16 conditions per query, paths and patterns up to 1024 characters. A path that needs
 more work or recursion than the server allows on the recorded bodies, or regular expressions that
 take more than a second in total, make the query a `400`.
+
+A pattern that repeats a group whose passes can split the same text in many ways, such as `(a+)+`,
+`(\w+\s?)*` or `(\w\w*)+`, is refused with `400` before any body is searched, since its search can
+take exponential time. Give each pass a part the rest of it cannot match, as in `(\.[a-z]+)*`,
+`(\d+,)*` or `(\s+\w+)*`, or make the inner quantifier possessive (`\w++`). The check does not catch
+every slow pattern, for example overlapping alternatives such as `(a|aa)+`. On macOS the time limit
+stops those; on Linux, Foundation's regex engine gives up on a search that backtracks too long and
+reports no match, so such a condition can fail without an error there.
 
 #### Comparing matched requests
 

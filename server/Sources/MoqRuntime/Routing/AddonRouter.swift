@@ -1,6 +1,8 @@
 import Foundation
+import HTTPTypes
 import Logging
 import MoqAddonKit
+import RoutingKit
 import Vapor
 
 private let logger = Logger(label: "moqserver.runtime.AddonRouter")
@@ -28,8 +30,13 @@ struct AddonRouter: Sendable {
         let components = (prefix + route.path).map(PathComponent.init(stringLiteral:))
         let prefixPath = "/" + prefix.joined(separator: "/")
         logger.info("Registering add-on route \(route.method) \(prefixPath)/\(route.path.joined(separator: "/"))")
-        app.on(HTTPMethod(rawValue: route.method), components, body: .collect(maxSize: Self.maxBodySize)) {
-            req async -> Response in
+        guard let method = HTTPRequest.Method(route.method) else {
+            logger.error("Skipped add-on route with an invalid method: \(route.method) \(prefixPath)")
+            return
+        }
+        app.on(method, components, maxBodySize: Self.maxBodySize) { req async throws -> Response in
+            // Vapor 5 hands the handler an unread body; buffer it up to the route's limit.
+            _ = try await req.body.collect()
             let response = await route.handler(Self.addonRequest(from: req, prefix: prefixPath))
             return Self.vaporResponse(from: response)
         }
@@ -43,22 +50,21 @@ struct AddonRouter: Sendable {
             query[item.name] = item.value ?? ""
         }
         var headers: [String: String] = [:]
-        for (name, value) in req.headers {
-            headers[name] = value
+        for field in req.headers {
+            headers[field.name.rawName] = field.value
         }
-        let body = req.body.data.map { Data(buffer: $0) }
         return AddonHTTPRequest(
             method: req.method.rawValue, path: relative.isEmpty ? "/" : relative, query: query, headers: headers,
-            body: body)
+            body: req.body.data)
     }
 
     static func vaporResponse(from response: AddonHTTPResponse) -> Response {
-        var headers = HTTPHeaders()
+        var headers = HTTPFields()
         for (name, value) in response.headers.sorted(by: { $0.key < $1.key }) {
             headers.add(name: name, value: value)
         }
         return Response(
-            status: HTTPResponseStatus(statusCode: response.status),
+            status: HTTPResponse.Status(mockCode: response.status),
             headers: headers,
             body: response.body.map { .init(data: $0) } ?? .empty)
     }

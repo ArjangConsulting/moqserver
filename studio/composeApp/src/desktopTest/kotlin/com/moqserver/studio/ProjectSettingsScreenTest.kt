@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -103,6 +104,64 @@ class ProjectSettingsScreenTest {
 		compose.onNodeWithText("Another scenario already has this name").assertExists()
 		compose.runOnIdle { assertEquals(listOf("logged-out", "scenario-1"), manifest.scenarios?.keys?.toList()) }
 		captureEvidence("project-settings-scenarios")
+	}
+
+	@Test
+	fun `variables are added, edited, sorted by name, guarded against bad names and deleted`() {
+		show()
+		compose.onNodeWithText("Add variable").performScrollTo().performClick()
+		compose.runOnIdle { assertEquals(mapOf("variable_1" to ""), manifest.variables) }
+		field("Variable name").performScrollTo().replaceTextVerified("host")
+		field("Default value").performScrollTo().replaceTextVerified("api.example.test")
+		compose.onNodeWithText("Add variable").performScrollTo().performClick()
+		val names = { compose.onAllNodes(hasSetTextAction() and hasText("Variable name")) }
+		names()[1].performScrollTo().replaceTextVerified("zone")
+		compose.runOnIdle { assertEquals(listOf("host", "zone"), manifest.variables?.keys?.toList()) }
+
+		// A row stays where it is while its name is typed, even when the new name sorts elsewhere.
+		names()[1].performScrollTo().replaceTextVerified("ExampleApp")
+		names()[0].assertTextContains("host")
+		compose.runOnIdle { assertEquals(listOf("ExampleApp", "host"), manifest.variables?.keys?.toList()) }
+
+		val declared = mapOf("ExampleApp" to "", "host" to "api.example.test")
+		names()[0].performScrollTo().replaceTextVerified("ExampleApp")
+		compose.onNodeWithText("Another variable already has this name").assertExists()
+		compose.runOnIdle { assertEquals(declared, manifest.variables) }
+
+		names()[0].performScrollTo().replaceTextVerified("1bad")
+		compose.onNodeWithText("Use letters, digits and underscores, and do not start with a digit").assertExists()
+		compose.runOnIdle { assertEquals(declared, manifest.variables) }
+		names()[0].performScrollTo().replaceTextVerified("")
+		compose.onNodeWithText("Variable name is required").assertExists()
+		compose.runOnIdle { assertEquals(declared, manifest.variables) }
+		captureEvidence("project-settings-variables")
+
+		names()[0].performScrollTo().replaceTextVerified("alpha")
+		compose.runOnIdle { assertEquals(mapOf("ExampleApp" to "", "alpha" to "api.example.test"), manifest.variables) }
+
+		compose.onAllNodesWithText("Delete variable")[0].performScrollTo().performClick()
+		compose.onAllNodesWithText("Delete variable")[0].performScrollTo().performClick()
+		compose.runOnIdle { assertEquals(null, manifest.variables) }
+		compose.onNodeWithText("No variables.").assertExists()
+	}
+
+	@Test
+	fun `variables already in the project are listed in name order`() {
+		manifest = manifest.copy(variables = mapOf("zone" to "z", "alpha" to "a"))
+		show()
+		compose.onAllNodes(hasSetTextAction() and hasText("Variable name"))[0].assertTextContains("alpha")
+		compose.onAllNodes(hasSetTextAction() and hasText("Default value"))[1].assertTextContains("z")
+	}
+
+	@Test
+	fun `a variable name that is invalid in the project is flagged and kept through other edits`() {
+		manifest = manifest.copy(variables = mapOf("1bad" to "keep", "good" to "x"))
+		show()
+		compose.onNodeWithText("Use letters, digits and underscores, and do not start with a digit").assertExists()
+		compose.onAllNodes(hasSetTextAction() and hasText("Default value"))[1].performScrollTo().replaceTextVerified("y")
+		compose.runOnIdle { assertEquals(mapOf("1bad" to "keep", "good" to "y"), manifest.variables) }
+		compose.onAllNodes(hasSetTextAction() and hasText("Variable name"))[1].performScrollTo().replaceTextVerified("better")
+		compose.runOnIdle { assertEquals(mapOf("1bad" to "keep", "better" to "y"), manifest.variables) }
 	}
 
 	@Test

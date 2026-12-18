@@ -11,6 +11,15 @@ description: Run a .moqproj bundle locally and in CI, point an app or UI test at
 swift run moqserver serve --project path/to/api.moqproj --port 8080
 ```
 
+On a Mac, the `moqserver` binary (built or released) needs macOS 27 or later. On an older Mac, or
+on a CI host without Swift, run the container image (published as linux/amd64, so it is emulated on Apple Silicon); its default command serves
+`/app/project.moqproj` on `0.0.0.0:8080`:
+
+```bash
+docker run --rm -p 8080:8080 -v "$PWD/path/to/api.moqproj:/app/project.moqproj:ro" \
+  ghcr.io/arjangconsulting/moqserver/server:<version>
+```
+
 `serve` validates the project before binding the port — it aborts with the diagnostic list on any
 validation error, so a broken bundle fails at startup, not on the first request. Add
 `--hostname 0.0.0.0` to expose the server to a device or simulator on the same network (moqserver
@@ -22,6 +31,14 @@ At the default `--log-level info`, every matched request logs one access-log lin
 and which variant did it get?" is answerable from the server's own output without adding anything
 to the bundle. An unmatched request logs at `warning`. `--log-level debug` adds per-request
 routing and variant-selection detail on top of that.
+
+If the bundle declares `variables:` (for example `baseURL`, written as `{{baseURL}}` in bodies and
+header values), set them per run: `--variable baseURL=http://10.0.2.2:8080` (repeatable) or the
+environment variable `MOQ_VAR_baseURL`; the argument wins, then the environment, then the bundle's
+default. The server never derives a variable from the request's `Host`, so a device or emulator
+that reaches the host at another address needs the override (`10.0.2.2` for an Android emulator;
+`-e MOQ_VAR_baseURL=...` with `docker run`). An override for an undeclared name stops startup, and
+`validate` takes the same option. Overrides are not saved to the bundle.
 
 For CI, `moqserver validate --project path/to/api.moqproj` runs the same structural + semantic
 validation `serve` runs at startup, without binding a port — use it as a fast pre-flight check in

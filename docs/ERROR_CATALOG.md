@@ -102,12 +102,17 @@ Any other status a request is aborted with reports its reason phrase in snake_ca
 | `E_BLANK_REDACT_NAME` | A name under `redact:` in `project.yml` is blank. |
 | `E_PROTECTED_REDACT_EXCEPTION` | `redact.except.headers` names `Authorization`, `Proxy-Authorization`, `Cookie` or `Set-Cookie`, which are always redacted. |
 | `E_BLANK_ACCEPTED_CONTENT_TYPE` | `accepted_content_types` has a blank entry, which matches no `Content-Type`. |
+| `E_INVALID_VARIABLE_NAME` | A name under `variables:` in `project.yml` doesn't match `^[A-Za-z_][A-Za-z0-9_]*$`. |
+| `E_INVALID_VARIABLE_VALUE` | A value under `variables:` holds a control character (tab, CR, LF, NUL and the like). Overrides at serve time follow the same rule. |
+| `W_UNDECLARED_VARIABLE` | A response header value or a body the server renders refers to `{{name}}`, but `variables:` doesn't declare `name`, so the text is served as written. Declare the variable, or leave it if the text is meant literally. |
+| `E_INVALID_HEADER_VALUE` | A response header value holds CR, LF or NUL. |
 | `W_RULE_WITHOUT_MATCH_VALUE` | A rule compares the request's value (`equal_to`, `contains`, `gte`, ...) but has no `match` and is not `required`, so it accepts every request. Set `match`, or set `required: true` to require the value to be present. A required rule with no `match` checks presence only. |
 | `E_INVALID_ADDON_ID` | Add-on ids are lowercase alphanumeric with hyphens. |
 | `E_INVALID_ADDON_CONFIG` | Fix the add-on's config at the reported field (see [ADDONS.md](ADDONS.md)). |
 | `E_ADDON_NOT_ENABLED` | A variant matches on an add-on that `project.yml` doesn't enable; add it under `addons:`. |
 | `E_INVALID_ADDON_MATCH` | Fix the add-on's `request_match` spec at the reported field. |
 | `E_ADDON_IN_USE` | `moq-author addon disable` only: a variant's `request_match.addons` still names the add-on; remove those matches first. |
+| `E_VARIABLE_NOT_FOUND` | `moq-author variable remove` only: `variables:` in `project.yml` doesn't declare that name; `variable list` shows what is declared. `variable set` reports an invalid name or value as `E_INVALID_VARIABLE_NAME` / `E_INVALID_VARIABLE_VALUE`. |
 | `E_FORMAT_UNAVAILABLE` | Retry the format service from Studio's Tools menu. |
 
 `moq-author` suppresses routine library logs so failures are one parseable JSON document on stderr.

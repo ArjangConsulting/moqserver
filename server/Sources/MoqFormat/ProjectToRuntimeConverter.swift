@@ -7,27 +7,40 @@ private let logger = Logger(label: "moqserver.format.ProjectToRuntimeConverter")
 /// Converts .moqproj domain models to runtime Endpoint models for serving.
 public enum ProjectToRuntimeConverter {
 
-    /// Convert an entire MoqProject to runtime endpoints.
-    public static func convert(_ project: MoqProject) throws -> [Endpoint] {
-        logger.info("Converting project '\(project.manifest.name)' to runtime endpoints")
+    /// Convert an entire MoqProject to runtime endpoints, rendering variable references.
+    ///
+    /// Every response header value is rendered as is. A body is rendered unless the variant's
+    /// `Content-Type` names a type that is not text (see ``MediaType/isTextual(_:)``); a variant
+    /// without one is rendered too. Under a JSON type (``MediaType/isJSON(_:)``) each value is
+    /// inserted JSON-string-escaped, otherwise as is. `body_encoding` plays no part: it only says
+    /// how the bytes are written in the document. A reference to an undeclared name is served as
+    /// written. A header value that holds CR, LF or NUL once rendered throws
+    /// ``ProjectConversionError/invalidRenderedHeader(endpointID:variant:header:)``.
+    public static func convert(_ project: MoqProject, variables: ResolvedVariables) throws -> [Endpoint] {
+        logger.info(
+            "Converting project '\(project.manifest.name)' to runtime endpoints",
+            metadata: ["variables": "\(variables.names.joined(separator: ", "))"])
         let endpoints = try project.endpoints.map { doc in
             try convertEndpoint(
                 doc,
                 defaults: project.manifest.defaults,
                 globalRules: project.manifest.globalRules,
-                projectPath: project.projectPath
+                projectPath: project.projectPath,
+                variables: variables
             )
         }
         logger.info("Conversion complete: \(endpoints.count) endpoint(s)")
         return endpoints
     }
 
-    /// Convert a single EndpointDocument to a runtime Endpoint.
+    /// Convert a single EndpointDocument to a runtime Endpoint, rendering variable references as
+    /// ``convert(_:variables:)`` describes.
     public static func convertEndpoint(
         _ doc: EndpointDocument,
         defaults: ProjectDefaults,
         globalRules: GlobalRules? = nil,
-        projectPath: String
+        projectPath: String,
+        variables: ResolvedVariables
     ) throws -> Endpoint {
         logger.debug("Converting endpoint \(doc.method) \(doc.path)")
         let method = HTTPMethodValue(rawValue: doc.method)
@@ -36,7 +49,8 @@ public enum ProjectToRuntimeConverter {
         let auth = convertAuth(doc.auth ?? defaults.auth)
 
         let variants = try doc.variants.map { variant in
-            try convertVariant(variant, defaults: defaults, projectPath: projectPath)
+            try convertVariant(
+                variant, defaults: defaults, projectPath: projectPath, variables: variables, endpointID: doc.id)
         }
 
         let headerRules = mergeRules(globalRules?.requiredHeaders, doc.requestRules?.headers)
@@ -106,26 +120,23 @@ public enum ProjectToRuntimeConverter {
     static func convertVariant(
         _ variant: ProjectVariant,
         defaults: ProjectDefaults,
-        projectPath: String
+        projectPath: String,
+        variables: ResolvedVariables,
+        endpointID: String
     ) throws -> ResponseVariant {
         guard (100...599).contains(variant.status) else {
             throw ProjectConversionError.invalidStatus(variant.status)
         }
         let statusCode = HTTPStatusCode(code: UInt(variant.status))
 
-        // Build headers
-        var headers: [(String, String)] = []
-        if let variantHeaders = variant.headers {
-            for (key, value) in variantHeaders.sorted(by: { $0.key < $1.key }) {
-                headers.append((key, value))
-            }
-        }
-        if headers.isEmpty {
-            headers = [("Content-Type", "application/json")]
+        let headers = responseHeaders(variant, variables: variables)
+        if let invalid = headers.first(where: { isInvalidHeaderValue($0.1) }) {
+            throw ProjectConversionError.invalidRenderedHeader(
+                endpointID: endpointID, variant: variant.name, header: invalid.0)
         }
 
         // Resolve body
-        let body: Data?
+        var body: Data?
         if let bodyFile = variant.bodyFile {
             guard let fixtureURL = FixturePathResolver.resolve(bodyFile: bodyFile, projectPath: projectPath) else {
                 throw ProjectConversionError.fixtureOutsideProject(bodyFile)
@@ -137,6 +148,11 @@ public enum ProjectToRuntimeConverter {
             body = try InlineBody.resolve(bodyValue, encoding: variant.bodyEncoding, prettyPrintStructured: false).data
         } else {
             body = nil
+        }
+        let contentType = servedContentType(headers)
+        if let unrendered = body, rendersBody(contentType: contentType) {
+            body = ResponseTemplate.render(
+                unrendered, with: variables, escaping: ResponseTemplate.Escaping(contentType: contentType))
         }
 
         // Calculate delay
@@ -163,6 +179,37 @@ public enum ProjectToRuntimeConverter {
         )
     }
 
+    /// The variant's response headers sorted by name, or `Content-Type: application/json` when
+    /// it declares none. With `variables`, every value is rendered without escaping.
+    static func responseHeaders(_ variant: ProjectVariant, variables: ResolvedVariables?) -> [(String, String)] {
+        var headers: [(String, String)] = []
+        for (name, value) in (variant.headers ?? [:]).sorted(by: { $0.key < $1.key }) {
+            let rendered = variables.map { ResponseTemplate.render(value, with: $0, escaping: .none) } ?? value
+            headers.append((name, rendered))
+        }
+        if headers.isEmpty {
+            headers = [("Content-Type", "application/json")]
+        }
+        return headers
+    }
+
+    /// The `Content-Type` value among `headers`, matched case-insensitively.
+    static func servedContentType(_ headers: [(String, String)]) -> String? {
+        headers.first { $0.0.caseInsensitiveCompare("Content-Type") == .orderedSame }?.1
+    }
+
+    /// Whether variable references in a body served with `contentType` are rendered: yes without
+    /// a `Content-Type`, otherwise only for a textual type.
+    static func rendersBody(contentType: String?) -> Bool {
+        guard MediaType.essence(of: contentType) != nil else { return true }
+        return MediaType.isTextual(contentType)
+    }
+
+    /// Whether a header value holds CR, LF or NUL, which no response header may.
+    static func isInvalidHeaderValue(_ value: String) -> Bool {
+        value.unicodeScalars.contains { $0 == "\r" || $0 == "\n" || $0 == "\0" }
+    }
+
     private static func mergeRules(_ globalRules: [RuleMatcher]?, _ endpointRules: [RuleMatcher]?) -> [RuleMatcher] {
         var merged = globalRules ?? []
         for rule in endpointRules ?? [] {
@@ -184,9 +231,27 @@ public enum ProjectToRuntimeConverter {
     }
 }
 
-public enum ProjectConversionError: Error, Equatable {
+public enum ProjectConversionError: Error, Equatable, CustomStringConvertible {
     case delayOverflow
     case fixtureOutsideProject(String)
     case invalidDelay
     case invalidStatus(Int)
+    /// A header value holds CR, LF or NUL once its variable references are rendered.
+    case invalidRenderedHeader(endpointID: String, variant: String, header: String)
+
+    public var description: String {
+        switch self {
+        case .delayOverflow:
+            return "Combined default and variant delay_ms exceeds the supported integer range."
+        case .fixtureOutsideProject(let bodyFile):
+            return "body_file \"\(bodyFile)\" must resolve to a file inside the project's fixtures directory."
+        case .invalidDelay:
+            return "delay_ms must be non-negative."
+        case .invalidStatus(let status):
+            return "Variant status \(status) must be between 100 and 599."
+        case .invalidRenderedHeader(let endpointID, let variant, let header):
+            return "Header \(header) of variant \"\(variant)\" on endpoint \"\(endpointID)\" holds CR, LF or NUL "
+                + "once its variables are rendered."
+        }
+    }
 }

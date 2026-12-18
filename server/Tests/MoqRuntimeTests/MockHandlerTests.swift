@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqCore
 @testable import MoqRuntime
@@ -15,11 +16,11 @@ struct MockHandlerTests {
     func endpointNotFound() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/nonexistent") { res async in
+        try await app.test(.get, "/nonexistent") { res async in
             #expect(res.status == .notFound)
-            let body = String(buffer: res.body)
+            let body = res.body.string
             #expect(body.contains("endpoint_not_found"))
             #expect(body.contains("_admin"))
         }
@@ -28,9 +29,9 @@ struct MockHandlerTests {
     @Test("Health route reports readiness")
     func healthRoute() async throws {
         let app = try await buildApp(store: InMemoryMockStore())
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/health") { res async in
+        try await app.test(.get, "/health") { res async in
             #expect(res.status == .ok)
             #expect(res.body.string.contains("ready"))
         }
@@ -51,11 +52,11 @@ struct MockHandlerTests {
                 ]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/pets", headers: ["X-Mock-Variant": "error-500"]) { res async in
+        try await app.test(.get, "/pets", headers: ["X-Mock-Variant": "error-500"]) { res async in
             #expect(res.status == .internalServerError)
-            let body = String(buffer: res.body)
+            let body = res.body.string
             #expect(body.contains("fail"))
         }
     }
@@ -76,11 +77,11 @@ struct MockHandlerTests {
                 ]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/pets", headers: ["X-Mock-Variant": "serverError"]) { res async in
+        try await app.test(.get, "/pets", headers: ["X-Mock-Variant": "serverError"]) { res async in
             #expect(res.status == .internalServerError)
-            let body = String(buffer: res.body)
+            let body = res.body.string
             #expect(body.contains("fail"))
         }
     }
@@ -98,9 +99,9 @@ struct MockHandlerTests {
         await store.setVariantOverride(for: "GET /pets", variant: "error-500")
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/pets") { res async in
+        try await app.test(.get, "/pets") { res async in
             #expect(res.status == .internalServerError)
         }
     }
@@ -118,9 +119,9 @@ struct MockHandlerTests {
         await store.setVariantOverride(for: "GET /pets", variant: "error-500")
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/pets", headers: ["X-Mock-Variant": "default"]) { res async in
+        try await app.test(.get, "/pets", headers: ["X-Mock-Variant": "default"]) { res async in
             #expect(res.status == .ok)
         }
     }
@@ -138,9 +139,9 @@ struct MockHandlerTests {
 
         let config = ServerConfig(variantOverrides: ["GET /pets": "error-404"])
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/pets") { res async in
+        try await app.test(.get, "/pets") { res async in
             #expect(res.status == .notFound)
         }
     }
@@ -151,10 +152,10 @@ struct MockHandlerTests {
         await store.register(makeTestEndpoint(method: .get, path: "/pets"))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         // When X-Mock-Variant references a nonexistent name, handler falls back to default
-        try await app.testing().test(.GET, "/pets", headers: ["X-Mock-Variant": "nonexistent"]) { res async in
+        try await app.test(.get, "/pets", headers: ["X-Mock-Variant": "nonexistent"]) { res async in
             #expect(res.status == .ok)
         }
     }
@@ -176,12 +177,12 @@ struct MockHandlerTests {
                 ]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         // Request without the required header — no variant matches
-        try await app.testing().test(.GET, "/constrained") { res async in
+        try await app.test(.get, "/constrained") { res async in
             #expect(res.status == .notFound)
-            let body = String(buffer: res.body)
+            let body = res.body.string
             #expect(body.contains("variant_not_found"))
         }
     }
@@ -204,9 +205,9 @@ struct MockHandlerTests {
                 ]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/test") { res async in
+        try await app.test(.get, "/test") { res async in
             #expect(res.status == .ok)
             #expect(res.headers.first(name: "X-Custom") == "value")
         }
@@ -223,9 +224,9 @@ struct MockHandlerTests {
                 ]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.DELETE, "/items") { res async in
+        try await app.test(.delete, "/items") { res async in
             #expect(res.status == .noContent)
             #expect(res.body.readableBytes == 0)
         }
@@ -254,15 +255,15 @@ struct MockHandlerTests {
                 ]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/search?type=active") { res async in
-            let body = String(buffer: res.body)
+        try await app.test(.get, "/search?type=active") { res async in
+            let body = res.body.string
             #expect(body.contains("filtered"))
         }
 
-        try await app.testing().test(.GET, "/search") { res async in
-            let body = String(buffer: res.body)
+        try await app.test(.get, "/search") { res async in
+            let body = res.body.string
             #expect(body.contains("all"))
         }
     }
@@ -285,9 +286,9 @@ struct MockHandlerTests {
                 ]
             ))
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/search?term%20name=swift+server") { res async in
+        try await app.test(.get, "/search?term%20name=swift+server") { res async in
             #expect(res.body.string == "matched")
         }
     }
@@ -313,10 +314,10 @@ struct MockHandlerTests {
                 ]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/data", headers: ["X-Role": "admin"]) { res async in
-            let body = String(buffer: res.body)
+        try await app.test(.get, "/data", headers: ["X-Role": "admin"]) { res async in
+            let body = res.body.string
             #expect(body.contains("admin"))
         }
     }
@@ -329,13 +330,13 @@ struct MockHandlerTests {
         await store.register(makeTestEndpoint(method: .get, path: "/users/{id}"))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/users/123") { res async in
+        try await app.test(.get, "/users/123") { res async in
             #expect(res.status == .ok)
         }
 
-        try await app.testing().test(.GET, "/users/abc") { res async in
+        try await app.test(.get, "/users/abc") { res async in
             #expect(res.status == .ok)
         }
     }
@@ -353,13 +354,13 @@ struct MockHandlerTests {
         await store.register(endpoint)
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST,
+        try await app.test(
+            .post,
             "/graphql",
             headers: ["Content-Type": "application/json"],
-            body: ByteBuffer(string: #"{"query":"{ users { id } }"}"#)
+            body: Data(string: #"{"query":"{ users { id } }"}"#)
         ) { res async in
             #expect(res.status == .ok)
         }
@@ -398,16 +399,16 @@ struct MockHandlerTests {
             ))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST,
+        try await app.test(
+            .post,
             "/graphql",
             headers: ["Content-Type": "application/json"],
-            body: ByteBuffer(string: #"{"query":"query { currentUser { id name } }"}"#)
+            body: Data(string: #"{"query":"query { currentUser { id name } }"}"#)
         ) { res async in
             #expect(res.status == .ok)
-            let body = String(buffer: res.body)
+            let body = res.body.string
             #expect(body.contains("currentUser"))
             #expect(!body.contains("currentAccount"))
         }
@@ -424,11 +425,11 @@ struct MockHandlerTests {
             ))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/needs-cookie") { res async in
+        try await app.test(.get, "/needs-cookie") { res async in
             #expect(res.status == .badRequest)
-            let body = String(buffer: res.body)
+            let body = res.body.string
             #expect(body.contains("cookie_value_mismatch"))
         }
     }
@@ -444,11 +445,11 @@ struct MockHandlerTests {
             ))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/lossy") { res async in
+        try await app.test(.get, "/lossy") { res async in
             #expect(res.status == .serviceUnavailable)
-            let body = String(buffer: res.body)
+            let body = res.body.string
             #expect(body.contains("simulated_packet_loss"))
         }
     }
@@ -470,20 +471,20 @@ struct MockHandlerTests {
                 ]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/jobs/1") { res async in
+        try await app.test(.get, "/jobs/1") { res async in
             #expect(res.status == .ok)
-            #expect(String(buffer: res.body).contains("pending"))
+            #expect(res.body.string.contains("pending"))
         }
-        try await app.testing().test(.GET, "/jobs/1") { res async in
+        try await app.test(.get, "/jobs/1") { res async in
             #expect(res.status == .ok)
-            #expect(String(buffer: res.body).contains("done"))
+            #expect(res.body.string.contains("done"))
         }
         // call_count exhausted, no strict mode: falls back to the default variant.
-        try await app.testing().test(.GET, "/jobs/1") { res async in
+        try await app.test(.get, "/jobs/1") { res async in
             #expect(res.status == .ok)
-            #expect(String(buffer: res.body).contains("pending"))
+            #expect(res.body.string.contains("pending"))
         }
     }
 
@@ -505,14 +506,14 @@ struct MockHandlerTests {
                         callCount: 1),
                 ]))
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
-        let headers: HTTPHeaders = accept.map { ["Accept": $0] } ?? [:]
+        defer { await app.shutdownAfterTest() }
+        let headers: TestHeaders = accept.map { ["Accept": $0] } ?? [:]
 
-        try await app.testing().test(.GET, "/v1/me", headers: headers) { res async in
+        try await app.test(.get, "/v1/me", headers: headers) { res async in
             #expect(res.status == .unauthorized)
         }
         for _ in 0..<2 {
-            try await app.testing().test(.GET, "/v1/me", headers: headers) { res async in
+            try await app.test(.get, "/v1/me", headers: headers) { res async in
                 #expect(res.status == .ok)
             }
         }
@@ -531,10 +532,10 @@ struct MockHandlerTests {
                         name: "failSecond", statusCode: HTTPStatusCode(code: 503), body: Data("{}".utf8), callCount: 2),
                 ]))
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         for expected: UInt in [200, 503, 200] {
-            try await app.testing().test(.GET, "/v1/me", headers: ["X-Mock-Variant": "failSecond"]) { res async in
+            try await app.test(.get, "/v1/me", headers: ["X-Mock-Variant": "failSecond"]) { res async in
                 #expect(res.status.code == expected)
             }
         }
@@ -555,14 +556,14 @@ struct MockHandlerTests {
             ))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/once") { res async in
+        try await app.test(.get, "/once") { res async in
             #expect(res.status == .ok)
         }
-        try await app.testing().test(.GET, "/once") { res async in
+        try await app.test(.get, "/once") { res async in
             #expect(res.status == .conflict)
-            let body = String(buffer: res.body)
+            let body = res.body.string
             #expect(body.contains("call_count_exceeded"))
         }
     }
@@ -581,17 +582,17 @@ struct MockHandlerTests {
             ))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/twice") { res async in
+        try await app.test(.get, "/twice") { res async in
             #expect(res.status == .ok)  // call #1
         }
-        try await app.testing().test(.GET, "/twice") { res async in
+        try await app.test(.get, "/twice") { res async in
             #expect(res.status == .conflict)  // call #2, rejected, but counter still advances
         }
-        try await app.testing().test(.GET, "/twice") { res async in
+        try await app.test(.get, "/twice") { res async in
             #expect(res.status == .ok)  // call #3, matches "third", not retried as #2
-            #expect(String(buffer: res.body).contains("3"))
+            #expect(res.body.string.contains("3"))
         }
     }
 
@@ -606,12 +607,12 @@ struct MockHandlerTests {
                 ]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         for _ in 0..<3 {
-            try await app.testing().test(.GET, "/pets") { res async in
+            try await app.test(.get, "/pets") { res async in
                 #expect(res.status == .ok)
-                #expect(String(buffer: res.body).contains("ok"))
+                #expect(res.body.string.contains("ok"))
             }
         }
     }
@@ -629,18 +630,18 @@ struct MockHandlerTests {
             ))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/once") { res async in
+        try await app.test(.get, "/once") { res async in
             #expect(res.status == .ok)
         }
-        try await app.testing().test(.GET, "/once") { res async in
+        try await app.test(.get, "/once") { res async in
             #expect(res.status == .conflict)
         }
-        try await app.testing().test(.DELETE, "/_admin/endpoints/GET/once/call-count") { res async in
+        try await app.test(.delete, "/_admin/endpoints/GET/once/call-count") { res async in
             #expect(res.status == .ok)
         }
-        try await app.testing().test(.GET, "/once") { res async in
+        try await app.test(.get, "/once") { res async in
             #expect(res.status == .ok)
         }
     }
@@ -656,14 +657,14 @@ struct MockHandlerTests {
                 ]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/jobs/1") { res async in
+        try await app.test(.get, "/jobs/1") { res async in
             #expect(res.status == .ok)
         }
-        try await app.testing().test(.GET, "/_admin/endpoints/GET/jobs/1") { res async in
+        try await app.test(.get, "/_admin/endpoints/GET/jobs/1") { res async in
             #expect(res.status == .ok)
-            let body = String(buffer: res.body)
+            let body = res.body.string
             #expect(body.contains(#""currentCallCount":1"#))
             #expect(body.contains(#""callCount":1"#))
         }

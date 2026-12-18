@@ -16,3 +16,6 @@ defaults:
 global_rules:
   required_headers: []
   verify_cookies: false
+
+variables:
+  baseURL: "http://localhost:8080"

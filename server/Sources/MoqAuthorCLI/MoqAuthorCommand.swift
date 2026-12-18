@@ -20,6 +20,7 @@ public struct MoqAuthorCommand: AsyncParsableCommand {
             EndpointCommand.self,
             VariantCommand.self,
             AddonCommand.self,
+            VariableCommand.self,
             ImportCommand.self,
             SchemaCommand.self,
             RulesCommand.self,
@@ -64,6 +65,15 @@ public struct AddonCommand: AsyncParsableCommand {
         commandName: "addon",
         abstract: "List, enable, or disable the add-ons a bundle turns on in project.yml",
         subcommands: [AddonListCommand.self, AddonEnableCommand.self, AddonDisableCommand.self]
+    )
+    public init() {}
+}
+
+public struct VariableCommand: AsyncParsableCommand {
+    public static let configuration = CommandConfiguration(
+        commandName: "variable",
+        abstract: "List, set, or remove the project variables a bundle declares in project.yml",
+        subcommands: [VariableListCommand.self, VariableSetCommand.self, VariableRemoveCommand.self]
     )
     public init() {}
 }

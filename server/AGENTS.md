@@ -8,11 +8,12 @@ For cross-repo workflow and shared expectations, see the root `AGENTS.md`.
 
 ## Tech Stack
 
-- **Language**: Swift 6.2.3+ (package `swift-tools-version:6.2.3`, the MCP Swift SDK 1.x minimum); CI, releases and the Docker image use Swift 6.4.4, and a Linux CI leg tests 6.2.4
-- **Framework**: Vapor 4.122+ (async/await only — prepared for Vapor 5 migration)
+- **Language**: Swift 6.4.4+ (package `swift-tools-version:6.4.4`); CI, releases and the Docker image use Swift 6.4.4
+- **Framework**: Vapor 5.0.0-beta.7 with routing-kit 5.0.0-beta.3, both pinned `exact:` (Vapor with `traits: []`). Dependabot ignores both while they are betas, so move the pins by hand; see "Vapor 5 notes" below
 - **Project Format**: `.moqproj` directory bundles (YAML manifest + endpoint files, parsed with Yams)
 - **CLI**: ArgumentParser (decoupled from Vapor lifecycle)
-- **Runtime**: macOS 15+, Linux
+- **Runtime**: Linux (the main deployment path, including the Docker image), and macOS 27+ for all four binaries (`moqserver`, `moq-author`, `moq-format`, `moq-mcp`), since the package's platform floor is `.macOS(.v27)`, which Vapor 5 needs. Studio bundles `moq-format`, so it needs macOS 27 too. `server/MoqTestSupport` is a separate package and keeps iOS 15 and macOS 12
+- **macOS CI**: hosted `macos-latest` runners are older than macOS 27, so the macOS jobs that build this package run on the runner label in the `MACOS_27_RUNNER` repository variable and are skipped with a notice while it is empty; a release fails its preflight until it is set
 
 ## Build & Test
 
@@ -51,6 +52,7 @@ The server is split into focused Swift package targets (see `Package.swift`):
 | `Run` | `@main` entry point for the `moqserver` binary |
 | `MoqMCP` | MCP server: tools/resources for agent-driven `.moqproj` authoring |
 | `MoqMCPRun` | `@main` entry point for the standalone `moq-mcp` binary |
+| `MoqRuntimeTestSupport` | Test-only request helper over `VaporTesting` for the runtime and integration tests (`app.test`, `app.liveTest`, `TestHeaders`, `shutdownAfterTest()`); no product links it |
 
 Dependency direction: `Run → MoqCLI → MoqRuntime → MoqFormat → MoqCore`, and separately
 `MoqMCPRun → MoqMCP → MoqImport → MoqFormat → MoqCore`. `MoqCLI` does **not** depend on `MoqMCP` —
@@ -114,11 +116,13 @@ swift build --product moq-author
 .build/debug/moq-author variant upsert --project ./my-api.moqproj --json variant.json
 .build/debug/moq-author endpoint list --project ./my-api.moqproj
 .build/debug/moq-author addon enable --project ./my-api.moqproj --id jwt-claims --config addon.json
+.build/debug/moq-author variable set --project ./my-api.moqproj --name baseURL --value http://api.example.test
 .build/debug/moq-author project validate --project ./my-api.moqproj --strict
 ```
 
-Read commands (`project describe`/`validate`, `endpoint list`/`get`/`suggest-id`, `addon list`)
-never save.
+Read commands (`project describe`/`validate`, `endpoint list`/`get`/`suggest-id`, `addon list`,
+`variable list`) never save. `variable list|set|remove` edit only the defaults under `variables:` in
+`project.yml`; they ignore `MOQ_VAR_` and `--variable`, which are serve-time inputs.
 `schema` and `rules` print the format contract from `MoqService.AuthoringReference`, the same
 source the `moq-mcp` resources read. `format/schema.json` is compiled into `MoqService` with
 `.embedInCode` (as `Sources/MoqService/Resources/schema.json`, kept byte-identical by test), so
@@ -171,7 +175,7 @@ Incoming request
   → MockHandler
       → InMemoryMockStore.lookup(method, templatePath)   // actor; GraphQL uses operation-level lookup
       → Variant selection (priority order below)
-  → HTTP response
+  → HTTP response (body and headers already rendered with the run's project variables)
 ```
 
 Runtime state (call counts, overrides, scenarios, config overrides) is keyed by `Endpoint.stateKey`:
@@ -182,6 +186,43 @@ table together.
 **Variant selection**: call-count eligibility, then named selection (`X-Mock-Variant` → runtime override → config override), request matching, Accept negotiation, declared default, declaration order. See `../ARCHITECTURE.md` for fallback details.
 
 **Path parameter matching**: OpenAPI-style templates like `/users/{id}` become `:id` parameters in RoutingKit's `TrieRouter` (the router Vapor itself uses), held by `MockRouteTable` so reload can replace it without re-registering Vapor routes. HEAD falls back to the GET route.
+
+### Project variables
+
+`variables:` in `project.yml` is a flat name-to-string map (`ProjectVariables`, `MoqCore`). A
+reference is exactly `{{name}}` (`ResponseTemplate`); there is no escape syntax and no recursion.
+`ProjectToRuntimeConverter.convert(_:variables:)` renders header values and bodies once, at load
+and at every reload, so `MockHandler` serves the rendered `Data` and nothing in the request
+influences it (the old request-derived `{{baseURL}}` is gone). A body is rendered unless its
+`Content-Type` names a non-text type; under a JSON type values are inserted JSON-string-escaped. An
+undeclared reference is the warning `W_UNDECLARED_VARIABLE` and is served as written; an invalid name
+or a control character in a value is an error.
+
+`ServeCommand` and `ValidateCommand` build `VariableOverrides` once from `--variable name=value` and
+the `MOQ_VAR_` environment (the argument wins) and pass them to `prepare(...)` for startup and for
+every reload, so a reload keeps the overrides and picks up changed defaults. An override for an
+undeclared name stops startup, and a reload whose bundle no longer declares an overridden variable
+fails and leaves the previous snapshot serving. Logs and errors name variables and where a value
+came from, never the value. Authoring is `moq-author variable`; `moq-format` advertises the
+`project-variables` capability and Studio refuses a service without it. `moq-mcp` has no variable
+tool, since it takes no new tools.
+
+### Vapor 5 notes
+
+- Requests are values with no storage, so per-request facts are derived once (`RequestFacts`) and
+  passed along; `buildMockServer` returns the reloader beside the app because the app has nowhere
+  to keep it.
+- Handlers receive an unread body. `MockRouter` and `AddonRouter` buffer it once, up to the route's
+  limit.
+- The HTTP server moves `Host` into the request authority and Vapor 5 does not pass it on, so no
+  handler, rule or capture sees `Host` on a real socket. The in-memory transport (`app.test`) hands
+  headers over untouched and hides this; test anything that depends on it with `app.liveTest` or
+  `app.testing(.running)`. `RequestHeaderCaptureTests` records it as a known issue and fails once
+  Vapor exposes the authority. Each `app.liveTest` starts and stops its own server, and a second one
+  on the same app fails with `CancellationError`: send several requests inside one
+  `app.testing(.running) { client in ... }`.
+- Tests shut an app down with `defer { await app.shutdownAfterTest() }`; Vapor 5 has no
+  `asyncShutdown()`.
 
 ### Key Design Decisions
 
@@ -194,14 +235,14 @@ table together.
 
 | Target | Coverage |
 |--------|---------|
-| `MoqCoreTests` | AuthValidator, RequestValidator, RuleEvaluator, EndpointConverter |
+| `MoqCoreTests` | AuthValidator, RequestValidator, RuleEvaluator, EndpointConverter, project variables, `ResponseTemplate` |
 | `MoqFormatTests` | ProjectLoader, ProjectValidator, ProjectWriter, ProjectStore |
 | `MoqImportTests` | HARImporter, OpenAPIImporter, ImportConverter, SpecFetcher |
 | `MoqServiceTests` | Authoring sessions, parse-only import, write/save semantics |
 | `MoqRuntimeTests` | Admin API, auth integration, content negotiation, routing, sessions, reload |
 | `MoqAddonsTests` | Built-in add-ons (`jwt-claims`) and the add-on catalog |
 | `MoqIntegrationTests` | End-to-end: project → serve → request → verify |
-| `MoqCLITests` | CLI command wiring, serve options, reload snapshot loading |
+| `MoqCLITests` | CLI command wiring, serve options, variable overrides (`--variable`, `MOQ_VAR_`), reload snapshot loading |
 | `MoqAuthorCLITests` | `moq-author` one-shot authoring commands |
 | `MoqMCPTests` | ProjectSession, and full tool/resource calls via an in-memory MCP client/server pair |
 

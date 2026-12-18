@@ -25,14 +25,22 @@ public enum MoqControl {
     /// Base URL of the `moqserver` instance under test. Mutable per-suite (e.g. a different port
     /// per parallel test bundle) — set it once in a test plan's setup, not per call, and don't
     /// mutate it concurrently from multiple tests.
-    public static var baseURL = URL(string: "http://127.0.0.1:8080")!
+    public static var baseURL: URL {
+        get { settings.withLock { $0.baseURL } }
+        set { settings.withLock { $0.baseURL = newValue } }
+    }
 
     /// Credentials to attach when the target server's admin API requires them (see
     /// `docs/ADMIN_API.md`'s `admin.bearerToken`/`admin.apiKey` config). `nil` (the default) sends
     /// no admin credentials, matching moqserver's default of open, unauthenticated admin routes.
-    public static var adminAuth: AdminAuth?
+    public static var adminAuth: AdminAuth? {
+        get { settings.withLock { $0.adminAuth } }
+        set { settings.withLock { $0.adminAuth = newValue } }
+    }
 
-    public enum AdminAuth {
+    private static let settings = LockedSettings()
+
+    public enum AdminAuth: Sendable {
         case bearer(String)
         case apiKey(header: String, value: String)
     }
@@ -153,5 +161,30 @@ public enum MoqControl {
             XCTFail("moqserver admin call failed: \(error)", file: file, line: line)
             throw error
         }
+    }
+}
+
+/// The settings `MoqControl` reads on every call, behind a lock so tests on any thread can read
+/// them while a suite's setup writes them.
+private final class LockedSettings: @unchecked Sendable {
+    struct Values {
+        var baseURL: URL
+        var adminAuth: MoqControl.AdminAuth?
+    }
+
+    private let lock = NSLock()
+    private var values: Values
+
+    init() {
+        guard let defaultURL = URL(string: "http://127.0.0.1:8080") else {
+            preconditionFailure("The default moqserver URL is a valid literal")
+        }
+        values = Values(baseURL: defaultURL, adminAuth: nil)
+    }
+
+    func withLock<Result>(_ body: (inout Values) -> Result) -> Result {
+        lock.lock()
+        defer { lock.unlock() }
+        return body(&values)
     }
 }

@@ -149,21 +149,21 @@ struct ReloadSupportTests {
             encoding: .utf8)
     }
 
-    @Test("loadSnapshot converts endpoints and scenarios keyed by state key")
+    @Test("prepare converts endpoints and scenarios keyed by state key")
     func loadsSnapshot() throws {
         let root = try makeBundle()
         defer { try? FileManager.default.removeItem(atPath: root) }
-        let snapshot = try ServeCommand.loadSnapshot(from: root)
+        let snapshot = try ServeCommand.prepare(path: root).snapshot
         #expect(snapshot.endpoints.map(\.stateKey) == ["GET /users"])
         #expect(snapshot.scenarios == ["empty": ["GET /users": "empty"]])
     }
 
-    @Test("loadSnapshot refuses a bundle with validation errors")
+    @Test("prepare refuses a bundle with validation errors")
     func rejectsInvalidBundle() throws {
         let root = try makeBundle()
         defer { try? FileManager.default.removeItem(atPath: root) }
         try writeEndpoint(in: root, path: "users-without-slash")
-        #expect(throws: (any Error).self) { try ServeCommand.loadSnapshot(from: root) }
+        #expect(throws: (any Error).self) { try ServeCommand.prepare(path: root) }
     }
 
     @Test("The watcher fingerprint changes when a bundle file changes")

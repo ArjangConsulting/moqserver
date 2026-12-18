@@ -33,13 +33,6 @@ public struct ResponseVariant: Sendable {
     /// eligible on the Nth call to its endpoint. `nil` matches every call.
     public let callCount: Int?
 
-    /// Whether `body` contains the `{{baseURL}}` template token, computed once at load time so
-    /// the request path only scans bodies that need substitution.
-    public let containsBaseURLToken: Bool
-
-    /// The response-body template token replaced with the URL the client used to reach the server.
-    public static let baseURLToken = Data("{{baseURL}}".utf8)
-
     public init(
         name: String,
         referenceName: String? = nil,
@@ -62,7 +55,6 @@ public struct ResponseVariant: Sendable {
         self.requestMatch = requestMatch
         self.stream = stream
         self.callCount = callCount
-        self.containsBaseURLToken = body.map { $0.range(of: Self.baseURLToken) != nil } ?? false
     }
 
     /// The declared `Content-Type`, if any (case-insensitive header name).

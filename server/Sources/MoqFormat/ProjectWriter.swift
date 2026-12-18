@@ -106,6 +106,15 @@ public struct ProjectWriter: ProjectWriting {
             }
         }
 
+        // Always quoted, so a value such as 8080, true or null stays a string for every YAML reader.
+        if let variables = manifest.variables, !variables.isEmpty {
+            lines.append("")
+            lines.append("variables:")
+            for (name, value) in variables.sorted(by: { $0.key < $1.key }) {
+                lines.append("  \(yamlQuote(name)): \(yamlQuote(value))")
+            }
+        }
+
         return lines.joined(separator: "\n") + "\n"
     }
 

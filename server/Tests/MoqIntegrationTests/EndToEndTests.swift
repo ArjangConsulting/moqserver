@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqCore
 @testable import MoqFormat
@@ -10,11 +11,11 @@ import XCTVapor
 
 /// Run Vapor requests through the swift-testing helper.
 private func withApp(
-    _ app: Application, _ method: HTTPMethod, _ path: String,
-    headers: HTTPHeaders = [:],
-    check: @Sendable (TestingHTTPResponse) async throws -> Void
+    _ app: Application, _ method: HTTPRequest.Method, _ path: String,
+    headers: TestHeaders = [:],
+    check: @Sendable (TestResponse) async throws -> Void
 ) async throws {
-    try await app.testing().test(method, path, headers: headers, afterResponse: check)
+    try await app.test(method, path, headers: headers, afterResponse: check)
 }
 
 @Suite("End-to-End: Project → Server → Request → Response")
@@ -33,7 +34,7 @@ struct EndToEndTests {
         let projectPath = fixtureDirectory("sample-app.moqproj")
         let loader = ProjectLoader()
         let project = try loader.load(from: projectPath)
-        let endpoints = try ProjectToRuntimeConverter.convert(project)
+        let endpoints = try ProjectToRuntimeConverter.convertWithDefaults(project)
 
         let store = InMemoryMockStore()
         for endpoint in endpoints {
@@ -44,16 +45,16 @@ struct EndToEndTests {
             auth: .init(bearerTokens: ["valid-token"])
         )
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         // list-users endpoint requires bearer auth
-        try await withApp(app, .GET, "/api/v1/users") { res in
+        try await withApp(app, .get, "/api/v1/users") { res in
             #expect(res.status == .unauthorized)
         }
 
         // Missing cookie fails before success path
         try await withApp(
-            app, .GET, "/api/v1/users",
+            app, .get, "/api/v1/users",
             headers: [
                 "Authorization": "Bearer valid-token",
                 "Accept": "application/json",
@@ -65,7 +66,7 @@ struct EndToEndTests {
 
         // With valid token, required Accept header, and cookie
         try await withApp(
-            app, .GET, "/api/v1/users",
+            app, .get, "/api/v1/users",
             headers: [
                 "Authorization": "Bearer valid-token",
                 "Accept": "application/json",
@@ -79,7 +80,7 @@ struct EndToEndTests {
 
         // Select "empty" variant
         try await withApp(
-            app, .GET, "/api/v1/users",
+            app, .get, "/api/v1/users",
             headers: [
                 "Authorization": "Bearer valid-token",
                 "Accept": "application/json",
@@ -100,7 +101,7 @@ struct EndToEndTests {
         let projectPath = fixtureDirectory("sample-app.moqproj")
         let loader = ProjectLoader()
         let project = try loader.load(from: projectPath)
-        let endpoints = try ProjectToRuntimeConverter.convert(project)
+        let endpoints = try ProjectToRuntimeConverter.convertWithDefaults(project)
 
         let store = InMemoryMockStore()
         for endpoint in endpoints {
@@ -108,9 +109,9 @@ struct EndToEndTests {
         }
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await withApp(app, .GET, "/nonexistent/path") { res in
+        try await withApp(app, .get, "/nonexistent/path") { res in
             #expect(res.status == .notFound)
             let body = res.body.string
             #expect(body.contains("endpoint_not_found"))
@@ -157,7 +158,7 @@ struct EndToEndTests {
 
         // Reload and serve
         let reloaded = try loader.load(from: tempDir)
-        let endpoints = try ProjectToRuntimeConverter.convert(reloaded)
+        let endpoints = try ProjectToRuntimeConverter.convertWithDefaults(reloaded)
 
         let store = InMemoryMockStore()
         for endpoint in endpoints {
@@ -166,10 +167,10 @@ struct EndToEndTests {
 
         let config = ServerConfig(auth: .init(bearerTokens: ["valid-token"]))
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         try await withApp(
-            app, .GET, "/api/v1/users",
+            app, .get, "/api/v1/users",
             headers: [
                 "Authorization": "Bearer valid-token",
                 "Accept": "application/json",
@@ -179,5 +180,14 @@ struct EndToEndTests {
             #expect(res.status == .ok)
             #expect(res.body.string.contains("Test User"))
         }
+    }
+}
+
+extension ProjectToRuntimeConverter {
+    /// Converts with every variable at its project default.
+    static func convertWithDefaults(_ project: MoqProject) throws -> [Endpoint] {
+        let variables = try ProjectVariables.resolve(
+            declared: project.manifest.variables, overrides: VariableOverrides())
+        return try convert(project, variables: variables)
     }
 }

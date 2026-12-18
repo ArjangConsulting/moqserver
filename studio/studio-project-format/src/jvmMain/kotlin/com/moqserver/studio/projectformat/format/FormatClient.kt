@@ -322,10 +322,17 @@ class FormatClient(private val process: FormatProcess) {
     private fun JsonElement.jsonPrimitiveContent(): String = (this as JsonPrimitive).content
 }
 
+/**
+ * Capabilities Studio refuses to run without. A service without `project-variables` would load a
+ * project and silently drop its `variables:` on the next save, so it is rejected rather than
+ * degraded.
+ */
+private val requiredCapabilities = listOf("project-revision", "session-recovery", "project-variables")
+
 internal fun requireFormatCompatibility(info: JsonObject) {
     val version = info["protocolVersion"]?.jsonPrimitive?.intOrNull
     val capabilities = info["capabilities"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
-    if (version != 1 || "project-revision" !in capabilities || "session-recovery" !in capabilities) {
+    if (version != 1 || !capabilities.containsAll(requiredCapabilities)) {
         throw FormatServiceException("E_FORMAT_INCOMPATIBLE", "Update moq-format to the version shipped with Studio.")
     }
 }

@@ -76,10 +76,6 @@ extension MoqService {
 
 extension MoqProject {
     fileprivate func replacingAddons(_ addons: [String: AnyCodableValue]?) -> MoqProject {
-        let manifest = ProjectManifest(
-            version: self.manifest.version, name: self.manifest.name, description: self.manifest.description,
-            defaults: self.manifest.defaults, globalRules: self.manifest.globalRules, addons: addons,
-            scenarios: self.manifest.scenarios)
-        return MoqProject(manifest: manifest, endpoints: endpoints, projectPath: projectPath)
+        MoqProject(manifest: manifest.replacing(addons: addons), endpoints: endpoints, projectPath: projectPath)
     }
 }

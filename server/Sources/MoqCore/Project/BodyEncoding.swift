@@ -91,13 +91,7 @@ public enum InlineBody {
     /// than an opaque `.bin`. Returns nil when there is no content type to go on, leaving the
     /// caller's shape-derived default in place.
     public static func fileExtension(for contentType: String?) -> String? {
-        guard
-            let mediaType = contentType?
-                .split(separator: ";").first?
-                .trimmingCharacters(in: .whitespaces)
-                .lowercased(),
-            !mediaType.isEmpty
-        else { return nil }
+        guard let mediaType = MediaType.essence(of: contentType) else { return nil }
 
         switch mediaType {
         case "application/json", "application/graphql-response+json": return "json"
@@ -122,4 +116,57 @@ public enum InlineBody {
         let trailing = subtype.split(separator: "+").last.map(String.init) ?? ""
         return trailing.isEmpty ? nil : trailing
     }
+}
+
+/// Questions about a `Content-Type` value that decide how a body is handled.
+public enum MediaType {
+    /// The media type without parameters, lowercased: `application/json` for
+    /// `Application/JSON; charset=utf-8`. Nil when there is no media type to go on.
+    public static func essence(of contentType: String?) -> String? {
+        guard
+            let mediaType = contentType?
+                .split(separator: ";").first?
+                .trimmingCharacters(in: .whitespaces)
+                .lowercased(),
+            !mediaType.isEmpty
+        else { return nil }
+        return mediaType
+    }
+
+    /// JSON text: `application/json`, any `+json` structured syntax suffix, and the line-delimited
+    /// JSON types `application/x-ndjson` and `application/jsonl`.
+    public static func isJSON(_ contentType: String?) -> Bool {
+        guard let mediaType = essence(of: contentType) else { return false }
+        return mediaType.hasSuffix("+json") || jsonTypes.contains(mediaType)
+    }
+
+    /// Whether the media type names text: `text/*`, JSON (see ``isJSON(_:)``), XML, YAML,
+    /// JavaScript, GraphQL, form-urlencoded and M3U8 playlists. False for any other type and for
+    /// a missing one; a caller decides what a missing type means.
+    public static func isTextual(_ contentType: String?) -> Bool {
+        guard let mediaType = essence(of: contentType) else { return false }
+        if mediaType.hasPrefix("text/") || mediaType.hasSuffix("+xml") || mediaType.hasSuffix("+yaml") {
+            return true
+        }
+        return isJSON(mediaType) || textualTypes.contains(mediaType)
+    }
+
+    private static let jsonTypes: Set<String> = [
+        "application/json",
+        "application/x-ndjson",
+        "application/jsonl",
+    ]
+
+    private static let textualTypes: Set<String> = [
+        "application/xml",
+        "application/yaml",
+        "application/x-yaml",
+        "application/javascript",
+        "application/x-javascript",
+        "application/ecmascript",
+        "application/graphql",
+        "application/x-www-form-urlencoded",
+        "application/vnd.apple.mpegurl",
+        "audio/mpegurl",
+    ]
 }

@@ -1,6 +1,8 @@
+import HTTPTypes
 import Logging
 import MoqCore
-import NIOConcurrencyHelpers
+import RoutingKit
+import Synchronization
 import Vapor
 
 private let logger = Logger(label: "moqserver.runtime.MockRouter")
@@ -28,12 +30,13 @@ public struct MockRouter: Sendable {
 
     /// HEAD is absent on purpose: with no HEAD route, Vapor forwards HEAD to the GET catch-all
     /// and strips the body from the response.
-    static let catchallMethods: [HTTPMethod] = [.GET, .POST, .PUT, .PATCH, .DELETE, .OPTIONS, .TRACE, .CONNECT]
+    static let catchallMethods: [HTTPRequest.Method] = [
+        .get, .post, .put, .patch, .delete, .options, .trace, .connect,
+    ]
 
     public func registerRoutes(on app: Application) {
-        let body = HTTPBodyStreamStrategy.collect(maxSize: ByteCount(value: maxBodySize))
         for method in Self.catchallMethods {
-            app.on(method, .catchall, body: body) { req async throws -> Response in
+            app.on(method, .catchall, maxBodySize: ByteCount(value: maxBodySize)) { req async throws -> Response in
                 try await dispatch(req)
             }
         }
@@ -41,11 +44,14 @@ public struct MockRouter: Sendable {
     }
 
     private func dispatch(_ req: Request) async throws -> Response {
+        // Vapor 5 hands the handler an unread body. Buffer it once, up to the route's limit, so
+        // matching, validation and history all read the same bytes from `req.body.data`.
+        _ = try await req.body.collect()
         switch table.target(method: req.method.rawValue, path: req.url.path) {
         case .endpoint(let key):
             return try await handler.handle(req: req, matchedKey: key)
         case .options(let allow):
-            return Response(status: .noContent, headers: ["Allow": allow])
+            return Response(status: .noContent, headers: [.allow: allow])
         case .methodNotAllowed(let allow):
             return try await handler.handleMethodNotAllowed(req: req, allow: allow)
         case nil:
@@ -83,26 +89,22 @@ public final class MockRouteTable: Sendable {
         case methodNotAllowed(allow: String)
     }
 
-    /// A built trie is never mutated again, so reading one outside the lock is safe; the box only
-    /// guards which trie is current.
-    private struct Snapshot: @unchecked Sendable {
-        let router: TrieRouter<Target>
-    }
-
-    private let current: NIOLockedValueBox<Snapshot>
+    /// A built trie is immutable, so reading one outside the lock is safe; the lock only guards
+    /// which trie is current.
+    private let current: Mutex<TrieRouter<Target>>
 
     public init(endpoints: [Endpoint]) {
-        current = NIOLockedValueBox(Snapshot(router: Self.build(endpoints)))
+        current = Mutex(Self.build(endpoints))
     }
 
     /// Atomically replaces the routes; requests already dispatched finish on the old ones.
     public func replace(with endpoints: [Endpoint]) {
-        let snapshot = Snapshot(router: Self.build(endpoints))
-        current.withLockedValue { $0 = snapshot }
+        let router = Self.build(endpoints)
+        current.withLock { $0 = router }
     }
 
     public func target(method: String, path: String) -> Target? {
-        let router = current.withLockedValue { $0.router }
+        let router = current.withLock { $0 }
         // Same splitting as Vapor's DefaultResponder, so matching behaves as it did when each
         // endpoint was its own Vapor route.
         let components = path.split(separator: "/").map(String.init)
@@ -110,21 +112,21 @@ public final class MockRouteTable: Sendable {
         if let target = router.route(path: [method] + components, parameters: &parameters) {
             return target
         }
-        guard method == HTTPMethod.HEAD.rawValue else { return nil }
-        return router.route(path: [HTTPMethod.GET.rawValue] + components, parameters: &parameters)
+        guard method == HTTPRequest.Method.head.rawValue else { return nil }
+        return router.route(path: [HTTPRequest.Method.get.rawValue] + components, parameters: &parameters)
     }
 
-    private static let fallbackMethods: [HTTPMethod] = [.GET, .POST, .PUT, .PATCH, .DELETE, .OPTIONS, .TRACE, .CONNECT]
+    private static let fallbackMethods = MockRouter.catchallMethods
 
     private static func build(_ endpoints: [Endpoint]) -> TrieRouter<Target> {
-        let router = TrieRouter(Target.self, logger: logger)
+        var router = TrieRouterBuilder(Target.self, logger: logger)
         var registered: Set<String> = []
         var templates: [String: (components: [PathComponent], methods: Set<String>)] = [:]
         var templateOrder: [String] = []
 
         for endpoint in endpoints {
             let key = endpoint.key
-            let method = HTTPMethod(rawValue: key.method.rawValue).rawValue
+            let method = key.method.rawValue
             guard registered.insert("\(method) \(key.path)").inserted else { continue }
             let components = MockRouter.pathComponents(for: key.path)
             router.register(.endpoint(key), at: [.constant(method)] + components)
@@ -140,16 +142,16 @@ public final class MockRouteTable: Sendable {
         for template in templateOrder {
             guard let route = templates[template] else { continue }
             var allowed = route.methods
-            if allowed.contains(HTTPMethod.GET.rawValue) { allowed.insert(HTTPMethod.HEAD.rawValue) }
-            allowed.insert(HTTPMethod.OPTIONS.rawValue)
+            if allowed.contains(HTTPRequest.Method.get.rawValue) { allowed.insert(HTTPRequest.Method.head.rawValue) }
+            allowed.insert(HTTPRequest.Method.options.rawValue)
             let allow = allowed.sorted().joined(separator: ", ")
             for method in fallbackMethods where !route.methods.contains(method.rawValue) {
-                let target: Target = method == .OPTIONS ? .options(allow: allow) : .methodNotAllowed(allow: allow)
+                let target: Target = method == .options ? .options(allow: allow) : .methodNotAllowed(allow: allow)
                 router.register(target, at: [.constant(method.rawValue)] + route.components)
             }
         }
         logger.debug("Built mock route table for \(registered.count) route(s)")
-        return router
+        return router.build()
     }
 
     /// Route identity with parameter names erased, so `/users/{id}` and `/users/{userId}` (two

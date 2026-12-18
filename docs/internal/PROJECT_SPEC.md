@@ -362,7 +362,7 @@ Any omitted timing value is treated as `0`.
 
 ### What exists
 
-The current server is a modular Swift 5.10 package using Vapor 4. It contains `MoqCore`, `MoqFormat`, `MoqParsing`, `MoqRuntime`, `MoqCLI`, and the `Run` executable target, plus Docker files, sample specs, and tests.
+The current server is a modular Swift 6.4.4 package using Vapor 5. It contains `MoqCore`, `MoqFormat`, `MoqParsing`, `MoqRuntime`, `MoqCLI`, and the `Run` executable target, plus Docker files, sample specs, and tests.
 
 ### What needs to be built or updated
 

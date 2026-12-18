@@ -1,4 +1,6 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
@@ -53,7 +55,7 @@ struct ErrorResponseTests {
 
 @Suite("MockErrorMiddleware cancellation")
 struct MockErrorMiddlewareCancellationTests {
-    private struct CancellingResponder: AsyncResponder {
+    private struct CancellingResponder: Responder {
         func respond(to request: Request) async throws -> Response {
             throw CancellationError()
         }
@@ -61,19 +63,11 @@ struct MockErrorMiddlewareCancellationTests {
 
     @Test("Cancellation propagates instead of becoming an HTTP 500")
     func cancellationPropagates() async throws {
-        let app = try await Application.make(.testing)
-        let request = Request(
-            application: app,
-            method: .GET,
-            url: "/cancelled",
-            peerCertificateChain: nil,
-            on: app.eventLoopGroup.any()
-        )
+        let request = Request(method: .get, url: "/cancelled")
 
         await #expect(throws: CancellationError.self) {
             try await MockErrorMiddleware().respond(to: request, chainingTo: CancellingResponder())
         }
-        try await app.asyncShutdown()
     }
 }
 
@@ -82,8 +76,8 @@ struct MockErrorMiddlewareCodeTests {
     @Test(
         "Every abort status maps to a specific code",
         arguments: [
-            (HTTPResponseStatus.conflict, "conflict"),
-            (.payloadTooLarge, "payload_too_large"),
+            (HTTPResponse.Status.conflict, "conflict"),
+            (.contentTooLarge, "payload_too_large"),
             (.notImplemented, "not_implemented"),
             (.methodNotAllowed, "method_not_allowed"),
             (.notAcceptable, "not_acceptable"),
@@ -91,23 +85,23 @@ struct MockErrorMiddlewareCodeTests {
             (.internalServerError, "internal_error"),
             (.unsupportedMediaType, "unsupported_media_type"),
         ])
-    func statusCodes(status: HTTPResponseStatus, code: String) {
+    func statusCodes(status: HTTPResponse.Status, code: String) {
         #expect(MockErrorMiddleware.statusToCode(status) == code)
     }
 
     @Test("A 409 abort reports conflict, not internal_error")
     func conflictAbortEncodesCode() async throws {
-        let app = try await Application.make(.testing)
+        let app = try Application(.testing)
         app.middleware = Middlewares()
         app.middleware.use(MockErrorMiddleware())
         app.get("full") { _ async throws -> String in
             throw Abort(.conflict, reason: "Scenario or session capacity reached")
         }
-        try await app.testing().test(.GET, "/full") { res async in
+        try await app.test(.get, "/full") { res async in
             #expect(res.status == .conflict)
-            let body = try? JSONDecoder().decode(ErrorResponse.self, from: Data(buffer: res.body))
+            let body = try? JSONDecoder().decode(ErrorResponse.self, from: res.body.data)
             #expect(body?.code == "conflict")
         }
-        try await app.asyncShutdown()
+        try await app.shutdown()
     }
 }

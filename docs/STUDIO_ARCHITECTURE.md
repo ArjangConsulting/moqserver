@@ -6,8 +6,7 @@ The Studio app should use a Compose Multiplatform desktop shell with a small Gra
 
 - `composeApp` for the executable app shell and screens
 - `studio-domain` for shared state, DTOs, and use-case contracts
-- `studio-project-format` for `.moqproj` models, validation, YAML codec, and repository I/O
-- `studio-import` for OpenAPI/HAR import parsing
+- `studio-project-format` for generated `.moqproj` models and the client of the `moq-format` service, which owns YAML loading and writing, validation, and OpenAPI/HAR import parsing
 - `studio-data` for local settings, credentials, recent projects, and import history
 - `studio-ai` for provider integrations, prompt building, and result parsing
 - `studio-export` for generated language references
@@ -77,7 +76,6 @@ Should depend on:
 
 - `studio-domain`
 - `studio-data`
-- `studio-import`
 - `studio-project-format`
 - `studio-ai`
 - `studio-export`
@@ -128,22 +126,15 @@ This is the correct place for JVM-only dependencies.
 
 Responsibilities:
 
-- `.moqproj` domain models
-- validation diagnostics
-- YAML loading and stable emission
+- `.moqproj` models generated from `format/schema.json`
+- the `moq-format` subprocess client, with a protocol-version and capability handshake (`project-revision`, `session-recovery`, `project-variables`)
+- validation diagnostics returned by the service
 - project repository I/O
 
-This module owns the Studio-side interpretation of the project format.
-
-### `studio-import`
-
-Responsibilities:
-
-- OpenAPI import parsing
-- HAR import parsing
-- import-time redaction and normalization
-
-Import parsers live here instead of in `studio-data`.
+This module owns the Studio-side interpretation of the project format. YAML loading, writing and
+import parsing are Swift's (`moq-format`); Studio does not keep a second codec. The project
+settings editor edits `variables:` (the defaults only) beside scenarios and the other manifest
+sections, and the `moq-format` binary it bundles needs macOS 27, which is Studio's macOS minimum.
 
 ### `studio-ai`
 

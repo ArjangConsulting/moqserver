@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqCore
 @testable import MoqRuntime
@@ -318,19 +319,20 @@ struct RequestQueryComparisonTests {
         let store = InMemoryMockStore()
         await store.register(makeTestEndpoint(method: .get, path: "/v1/items"))
         let app = try await buildApp(store: store, captureRequestQuery: true)
-        for page in ["1", "1"] { try await app.testing().test(.GET, "/v1/items?page=\(page)") { _ async in } }
-        var status: HTTPStatus = .ok
+        defer { await app.shutdownAfterTest() }
+        for page in ["1", "1"] { try await app.test(.get, "/v1/items?page=\(page)") { _ async in } }
+        var status: HTTPResponse.Status = .ok
         var reason = ""
         var result: RequestQueryResult?
         for (body, expected) in [
-            (#"{"distinct":"query:page"}"#, HTTPStatus.badRequest), (#"{"distinct":["a",1]}"#, .badRequest),
+            (#"{"distinct":"query:page"}"#, HTTPResponse.Status.badRequest), (#"{"distinct":["a",1]}"#, .badRequest),
             (#"{"distinct":[]}"#, .badRequest), (#"{"increasing":{"a":1}}"#, .badRequest),
             (#"{"distinct":null,"times":2}"#, .ok),
             (#"{"endpoint":"GET /v1/items","distinct":["query:page"]}"#, .ok),
         ] {
-            try await app.testing().test(
-                .POST, "/_admin/requests/query", headers: ["Content-Type": "application/json"],
-                body: ByteBuffer(string: body)
+            try await app.test(
+                .post, "/_admin/requests/query", headers: ["Content-Type": "application/json"],
+                body: Data(string: body)
             ) { res async in
                 status = res.status
                 reason = (try? res.content.decode(ErrorResponse.self).error) ?? ""
@@ -339,7 +341,6 @@ struct RequestQueryComparisonTests {
             #expect(status == expected, "\(body): \(reason)")
         }
         #expect(result?.failedComparisons.first?.key == "query:page")
-        try await app.asyncShutdown()
     }
 
     // MARK: - Review additions
