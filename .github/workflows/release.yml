@@ -623,15 +623,25 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
-      - name: Create a draft GitHub release with its assets
+      # Safe to re-run: a draft left by an earlier attempt is reused and its assets replaced, and a
+      # release that is already published is never changed.
+      - name: Create or resume the draft GitHub release with its assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mv release-assets/server-image.tar.gz "${RUNNER_TEMP}/server-image.tar.gz"
-          FLAGS=(--draft --verify-tag --title "${GITHUB_REF_NAME}" --generate-notes)
-          if [[ "${{ needs.preflight.outputs.prerelease }}" == true ]]; then FLAGS+=(--prerelease); fi
-          gh release create "${GITHUB_REF_NAME}" "${FLAGS[@]}"
-          gh release upload "${GITHUB_REF_NAME}" release-assets/*
+          if IS_DRAFT="$(gh release view "${GITHUB_REF_NAME}" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [[ "${IS_DRAFT}" != true ]]; then
+              echo "::error::Release ${GITHUB_REF_NAME} is already published; publish a new version instead."
+              exit 1
+            fi
+            echo "Resuming the draft release ${GITHUB_REF_NAME} from an earlier attempt."
+          else
+            FLAGS=(--draft --verify-tag --title "${GITHUB_REF_NAME}" --generate-notes)
+            if [[ "${{ needs.preflight.outputs.prerelease }}" == true ]]; then FLAGS+=(--prerelease); fi
+            gh release create "${GITHUB_REF_NAME}" "${FLAGS[@]}"
+          fi
+          gh release upload "${GITHUB_REF_NAME}" release-assets/* --clobber
       - name: Load scanned server image
         run: gunzip -c "${RUNNER_TEMP}/server-image.tar.gz" | docker load
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
