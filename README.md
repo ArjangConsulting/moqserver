@@ -82,7 +82,7 @@ The standalone `moq-mcp` binary includes the four [moqserver skills](server/skil
 
 HAR and OpenAPI imports support optional MCP tasks. Clients can poll task status or run imports inline. Clients that support progress notifications can supply a progress token for reading, parsing, merging and completion. Tasks using protocol 2026-07-28 expose these stages through status messages.
 
-Each process owns one project session. Wait for an import to finish before calling other tools. If a call returns `session_busy`, retry after the active operation finishes. Cancellation can stop an import before it starts writing endpoints. Once writes begin, cancellation does not roll them back. Check the project before retrying a cancelled import.
+Each process owns one project session and runs its tool calls one at a time, in the order they arrive. A call made while an import is running waits for it to finish. An import that runs as a task joins that queue when it starts, so wait for the task to complete before calling tools that depend on its result. Cancellation can stop an import before it starts writing endpoints. Once writes begin, cancellation does not roll them back. Check the project before retrying a cancelled import.
 
 ## Documentation
 

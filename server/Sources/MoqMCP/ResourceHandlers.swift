@@ -3,7 +3,7 @@ import MCP
 import MoqCore
 import MoqService
 
-func registerResourceHandlers(on server: Server, service: MoqService, handle: String) async {
+func registerResourceHandlers(on server: Server, service: MoqService, handle: String, queue: ProjectQueue) async {
     func register(_ resource: Resource, text: @escaping @Sendable () async throws -> String) async {
         await server.addResource(resource) { _ in
             let body = try await text()
@@ -32,7 +32,9 @@ func registerResourceHandlers(on server: Server, service: MoqService, handle: St
             name: "Current project", uri: "moq://project/current",
             description: "A live snapshot of the project currently open in this session.", mimeType: "application/json")
     ) {
-        try await currentProjectJSON(service: service, handle: handle)
+        try await queue.run {
+            try await currentProjectJSON(service: service, handle: handle)
+        }
     }
 }
 

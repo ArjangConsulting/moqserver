@@ -32,9 +32,10 @@ public func makeMoqMCPServer() async throws -> Server {
         )
     )
 
-    await registerResourceHandlers(on: server, service: service, handle: handle)
+    let queue = ProjectQueue()
+    await registerResourceHandlers(on: server, service: service, handle: handle, queue: queue)
     await server.serveTasks(with: TaskManager(configuration: [.pollInterval(.milliseconds(250))]))
-    await registerToolHandlers(on: server, service: service, handle: handle)
+    await registerToolHandlers(on: server, service: service, handle: handle, queue: queue)
 
     let skills: [(String, [UInt8])] = [
         ("moqserver-authoring", PackageResources.moqserver_authoring_md),

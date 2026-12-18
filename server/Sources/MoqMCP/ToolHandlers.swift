@@ -3,37 +3,32 @@ import MCP
 import MoqCore
 import MoqFormat
 import MoqService
-import Synchronization
 
 /// Thin transport adapter: decode MCP tool arguments into `MoqService`'s own input types, call
 /// the service, encode its result back into a `CallTool.Result`. No project mutation, validation,
 /// or import logic lives here — that's all in `MoqService`, shared with the `moq-format` JSON-RPC
 /// adapter. `moq-mcp` runs one implicit session per stdio process, so `handle` is fixed for the
 /// process's lifetime rather than something a tool call ever specifies.
-func registerToolHandlers(on server: Server, service: MoqService, handle: String) async {
-    let session = ImportCoordination()
+func registerToolHandlers(on server: Server, service: MoqService, handle: String, queue: ProjectQueue) async {
     await server.setHandler(for: ListTools.self) { _, _ in
         .init(tools: moqTools)
     }
     await server.setHandler(for: CallTool.self) { params, context in
-        let isImport = params.name == "moq_import_har" || params.name == "moq_import_openapi"
-        guard let permit = session.acquire(isImport: isImport) else {
-            return try toolError(
-                code: "session_busy", message: "Wait for the active project operation before retrying.")
-        }
-        if isImport {
+        if params.name == "moq_import_har" || params.name == "moq_import_openapi" {
             return try await context.runAsTask { task in
-                defer { permit.release() }
-                return try await handleImport(params, service: service, handle: handle, task: task)
+                try await queue.run {
+                    try await handleImport(params, service: service, handle: handle, task: task)
+                }
             }
         }
-        defer { permit.release() }
-        do {
-            return try await dispatch(params, service: service, handle: handle)
-        } catch let error as MCPError {
-            throw error
-        } catch {
-            return try toolError(error)
+        return try await queue.run {
+            do {
+                return try await dispatch(params, service: service, handle: handle)
+            } catch let error as MCPError {
+                throw error
+            } catch {
+                return try toolError(error)
+            }
         }
     }
 }
@@ -341,41 +336,6 @@ private func handleImport(
     return try CallTool.Result(
         content: [.text("Imported \(summary.newEndpointCount) new endpoint(s) from \(format)")],
         structuredContent: summary)
-}
-
-final class ImportCoordination: Sendable {
-    private let state = Mutex((importing: false, active: 0))
-
-    func acquire(isImport: Bool) -> Permit? {
-        state.withLock { state in
-            guard !state.importing, !isImport || state.active == 0 else { return nil }
-            state.importing = isImport
-            state.active += 1
-            return Permit {
-                self.state.withLock {
-                    $0.active -= 1
-                    $0.importing = false
-                }
-            }
-        }
-    }
-
-    final class Permit: Sendable {
-        private let action: Mutex<(@Sendable () -> Void)?>
-
-        init(_ release: @escaping @Sendable () -> Void) {
-            action = Mutex(release)
-        }
-
-        func release() {
-            action.withLock {
-                $0?()
-                $0 = nil
-            }
-        }
-
-        deinit { release() }
-    }
 }
 
 // MARK: - Shared helpers

@@ -18,18 +18,40 @@ struct ImportToolsIntegrationTests {
         (NSTemporaryDirectory() as NSString).appendingPathComponent("mcp-import-\(label)-\(UUID().uuidString).moqproj")
     }
 
-    @Test("an import holds the session exclusively until its work finishes")
-    func exclusiveImport() throws {
-        let session = ImportCoordination()
-        let ordinary = try #require(session.acquire(isImport: false))
-        #expect(session.acquire(isImport: true) == nil)
-        ordinary.release()
-        let running = try #require(session.acquire(isImport: true))
-        ordinary.release()
-        #expect(session.acquire(isImport: false) == nil)
-        #expect(session.acquire(isImport: true) == nil)
-        running.release()
-        #expect(session.acquire(isImport: false) != nil)
+    @Test("concurrent tool calls wait their turn instead of failing")
+    func concurrentCallsQueue() async throws {
+        let projectPath = tempPath("concurrent")
+        defer { try? FileManager.default.removeItem(atPath: projectPath) }
+        let client = try await connectedClient()
+        _ = try await client.callTool(
+            name: "moq_create_project", arguments: ["path": .string(projectPath), "name": .string("T")])
+
+        let results = try await withThrowingTaskGroup(of: CallTool.Result.self) { group in
+            for index in 0..<6 {
+                group.addTask {
+                    try await client.callTool(
+                        name: "moq_upsert_endpoint",
+                        arguments: [
+                            "id": .string("get-item-\(index)"), "method": .string("GET"),
+                            "path": .string("/items/\(index)"),
+                        ])
+                }
+                group.addTask {
+                    try await client.callTool(name: "moq_list_endpoints")
+                }
+            }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+        #expect(results.count == 12)
+        #expect(results.allSatisfy { $0.isError != true })
+
+        let described = try await client.callTool(name: "moq_describe_project")
+        #expect(described.isError != true)
+        let text = described.content.compactMap { block -> String? in
+            guard case .text(let text, _, _) = block else { return nil }
+            return text
+        }
+        #expect(text == ["Project 'T': 6 endpoint(s)"])
     }
 
     @Test("moq_import_har adds endpoints to the open project and redacts secrets")
