@@ -1,14 +1,10 @@
-// swift-tools-version:6.2
+// swift-tools-version:6.2.3
 import PackageDescription
 
 let package = Package(
     name: "moqserver",
     platforms: [
-        // Raised from .v12 for the MCP Swift SDK, which declares a macOS 13 minimum.
-        // (Considered keeping MoqMCP in a separate package so the server binary could stay on
-        // macOS 12; given this repo's CI only tests Linux + latest macOS, the version floor
-        // costs nothing in practice, so the simpler single-package layout won out.)
-        .macOS(.v13)
+        .macOS(.v15)
     ],
     products: [
         .executable(name: "moqserver", targets: ["Run"]),
@@ -25,7 +21,7 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-nio-ssl.git", from: "2.37.6"),
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.1.1"),
         .package(url: "https://github.com/mattpolzin/OpenAPIKit.git", from: "7.0.0"),
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "0.12.1"),
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0"),
     ],
     targets: [
         // MARK: - MoqCore

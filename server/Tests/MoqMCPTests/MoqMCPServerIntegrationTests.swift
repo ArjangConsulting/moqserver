@@ -11,11 +11,11 @@ import Testing
 /// moq_upsert_endpoint's documented-but-unenforced reserved-path rejection) — both fixed
 /// alongside these tests.
 struct MoqMCPServerIntegrationTests {
-    func connectedClient() async throws -> Client {
+    func connectedClient(mode: Client.ProtocolMode = .automatic) async throws -> Client {
         let server = await makeMoqMCPServer()
-        let (clientTransport, serverTransport) = await InMemoryTransport.createConnectedPair()
+        let (clientTransport, serverTransport) = InMemoryTransport.makePair()
         try await server.start(transport: serverTransport)
-        let client = Client(name: "test-client", version: "1.0")
+        let client = Client(name: "test-client", version: "1.0", configuration: .init(protocolMode: mode))
         _ = try await client.connect(transport: clientTransport)
         return client
     }
@@ -38,6 +38,18 @@ struct MoqMCPServerIntegrationTests {
                 ]))
     }
 
+    @Test("a handshake client receives the missing resource URI")
+    func missingResource() async throws {
+        let client = try await connectedClient(mode: .handshake)
+        let uri = "moq://missing"
+        do {
+            _ = try await client.readResource(uri: uri)
+            Issue.record("Expected a missing resource error")
+        } catch MCPError.resourceNotFound(let missingURI, _) {
+            #expect(missingURI == uri)
+        }
+    }
+
     @Test("lists every registered resource")
     func listsResources() async throws {
         let client = try await connectedClient()
@@ -50,7 +62,10 @@ struct MoqMCPServerIntegrationTests {
     func schemaResourceMatchesSource() async throws {
         let client = try await connectedClient()
         let contents = try await client.readResource(uri: "moq://schema/moqproj.json")
-        let text = try #require(contents.first?.text)
+        guard case .text(let text) = contents.contents.first?.body else {
+            Issue.record("Expected a text schema resource")
+            return
+        }
 
         // #filePath: <repoRoot>/server/Tests/MoqMCPTests/MoqMCPServerIntegrationTests.swift
         let repoRoot = URL(fileURLWithPath: #filePath)

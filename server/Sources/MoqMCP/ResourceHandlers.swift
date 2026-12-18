@@ -3,43 +3,36 @@ import MCP
 import MoqCore
 import MoqService
 
-func registerResourceHandlers(on server: Server, service: MoqService, handle: String) {
-    Task {
-        await server.withMethodHandler(ListResources.self) { _ in
-            .init(resources: moqResources)
-        }
-        await server.withMethodHandler(ReadResource.self) { params in
-            try await readResource(uri: params.uri, service: service, handle: handle)
+func registerResourceHandlers(on server: Server, service: MoqService, handle: String) async {
+    func register(_ resource: Resource, text: @escaping @Sendable () async throws -> String) async {
+        await server.addResource(resource) { _ in
+            let body = try await text()
+            return .init(contents: [.text(body, uri: resource.uri, mimeType: resource.mimeType)])
         }
     }
-}
 
-private let moqResources: [Resource] = [
-    Resource(
-        name: "moqproj JSON Schema", uri: "moq://schema/moqproj.json",
-        description: "The canonical JSON Schema for .moqproj YAML documents.", mimeType: "application/json"),
-    Resource(
-        name: "Authoring rules", uri: "moq://docs/authoring-rules",
-        description:
-            "Format constraints not fully expressible in the JSON Schema: id patterns, reserved paths, enum values.",
-        mimeType: "text/markdown"),
-    Resource(
-        name: "Current project", uri: "moq://project/current",
-        description: "A live snapshot of the project currently open in this session.", mimeType: "application/json"),
-]
-
-private func readResource(uri: String, service: MoqService, handle: String) async throws -> ReadResource.Result {
-    switch uri {
-    case "moq://schema/moqproj.json":
-        return .init(contents: [.text(AuthoringReference.schemaJSON, uri: uri, mimeType: "application/json")])
-    case "moq://docs/authoring-rules":
-        return .init(contents: [.text(AuthoringReference.rulesMarkdown(), uri: uri, mimeType: "text/markdown")])
-    case "moq://project/current":
-        return try await .init(contents: [
-            .text(currentProjectJSON(service: service, handle: handle), uri: uri, mimeType: "application/json")
-        ])
-    default:
-        throw MCPError.invalidParams("Unknown resource: \(uri)")
+    await register(
+        Resource(
+            name: "moqproj JSON Schema", uri: "moq://schema/moqproj.json",
+            description: "The canonical JSON Schema for .moqproj YAML documents.", mimeType: "application/json")
+    ) {
+        AuthoringReference.schemaJSON
+    }
+    await register(
+        Resource(
+            name: "Authoring rules", uri: "moq://docs/authoring-rules",
+            description:
+                "Format constraints not fully expressible in the JSON Schema: id patterns, reserved paths, enum values.",
+            mimeType: "text/markdown")
+    ) {
+        AuthoringReference.rulesMarkdown()
+    }
+    await register(
+        Resource(
+            name: "Current project", uri: "moq://project/current",
+            description: "A live snapshot of the project currently open in this session.", mimeType: "application/json")
+    ) {
+        try await currentProjectJSON(service: service, handle: handle)
     }
 }
 

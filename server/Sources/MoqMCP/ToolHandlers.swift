@@ -9,19 +9,17 @@ import MoqService
 /// or import logic lives here — that's all in `MoqService`, shared with the `moq-format` JSON-RPC
 /// adapter. `moq-mcp` runs one implicit session per stdio process, so `handle` is fixed for the
 /// process's lifetime rather than something a tool call ever specifies.
-func registerToolHandlers(on server: Server, service: MoqService, handle: String) {
-    Task {
-        await server.withMethodHandler(ListTools.self) { _ in
-            .init(tools: moqTools)
-        }
-        await server.withMethodHandler(CallTool.self) { params in
-            do {
-                return try await dispatch(params, service: service, handle: handle)
-            } catch let error as MCPError {
-                throw error
-            } catch {
-                return try toolError(error)
-            }
+func registerToolHandlers(on server: Server, service: MoqService, handle: String) async {
+    await server.setHandler(for: ListTools.self) { _, _ in
+        .init(tools: moqTools)
+    }
+    await server.setHandler(for: CallTool.self) { params, _ in
+        do {
+            return try await dispatch(params, service: service, handle: handle)
+        } catch let error as MCPError {
+            throw error
+        } catch {
+            return try toolError(error)
         }
     }
 }
@@ -124,8 +122,7 @@ private func describeProjectResult(_ description: ProjectDescription) throws -> 
     try CallTool.Result(
         content: [
             .text(
-                text: "Project '\(description.name)': \(description.endpointCount) endpoint(s)", annotations: nil,
-                _meta: nil)
+                "Project '\(description.name)': \(description.endpointCount) endpoint(s)")
         ],
         structuredContent: description)
 }
@@ -146,7 +143,7 @@ private func handleListEndpoints(
         }
         let summaries = try await service.listEndpoints(handle: handle, filter: filter)
         return try CallTool.Result(
-            content: [.text(text: "\(summaries.count) endpoint(s)", annotations: nil, _meta: nil)],
+            content: [.text("\(summaries.count) endpoint(s)")],
             structuredContent: EndpointListResult(endpoints: summaries))
     } catch {
         return try toolError(error)
@@ -166,7 +163,7 @@ private func handleGetEndpoint(
         let input = try decodeArguments(EndpointIDInput.self, from: params.arguments)
         let endpoint = try await service.getEndpoint(handle: handle, id: input.id)
         return try CallTool.Result(
-            content: [.text(text: "Endpoint \(endpoint.id)", annotations: nil, _meta: nil)], structuredContent: endpoint
+            content: [.text("Endpoint \(endpoint.id)")], structuredContent: endpoint
         )
     } catch {
         return try toolError(error)
@@ -179,7 +176,7 @@ private func handleSuggestEndpointID(_ params: CallTool.Parameters, service: Moq
     let input = try decodeArguments(SuggestEndpointIDInput.self, from: params.arguments)
     let result = service.suggestEndpointID(input)
     return try CallTool.Result(
-        content: [.text(text: result.id, annotations: nil, _meta: nil)], structuredContent: result)
+        content: [.text(result.id)], structuredContent: result)
 }
 
 // MARK: - Endpoint mutation
@@ -192,7 +189,7 @@ private func handleUpsertEndpoint(
         let autosave = try autosaveFlag(from: params.arguments)
         let document = try await service.upsertEndpoint(handle: handle, input: input, autosave: autosave)
         return try CallTool.Result(
-            content: [.text(text: "Upserted endpoint \(input.id)", annotations: nil, _meta: nil)],
+            content: [.text("Upserted endpoint \(input.id)")],
             structuredContent: document)
     } catch {
         return try toolError(error)
@@ -206,7 +203,7 @@ private func handleRemoveEndpoint(
         let input = try decodeArguments(EndpointIDInput.self, from: params.arguments)
         let autosave = try autosaveFlag(from: params.arguments)
         try await service.removeEndpoint(handle: handle, id: input.id, autosave: autosave)
-        return try CallTool.Result(content: [.text(text: "Removed endpoint \(input.id)", annotations: nil, _meta: nil)])
+        return try CallTool.Result(content: [.text("Removed endpoint \(input.id)")])
     } catch {
         return try toolError(error)
     }
@@ -243,7 +240,7 @@ private func handleUpsertVariant(
                 + "\(previousName) variant remains — do not issue moq_remove_variant for it."
         }
         return try CallTool.Result(
-            content: [.text(text: message, annotations: nil, _meta: nil)],
+            content: [.text(message)],
             structuredContent: variant)
     } catch {
         return try toolError(error)
@@ -263,7 +260,7 @@ private func handleRemoveVariant(
             removedName == input.name
             ? "Removed variant \(removedName) from \(input.endpointId)"
             : "Removed variant \(removedName) from \(input.endpointId) (matched \"\(input.name)\" case-insensitively)"
-        return try CallTool.Result(content: [.text(text: message, annotations: nil, _meta: nil)])
+        return try CallTool.Result(content: [.text(message)])
     } catch {
         return try toolError(error)
     }
@@ -277,8 +274,7 @@ private func handleValidateProject(service: MoqService, handle: String) async th
         return try CallTool.Result(
             content: [
                 .text(
-                    text: "\(result.errorCount) error(s), \(result.warningCount) warning(s)", annotations: nil,
-                    _meta: nil)
+                    "\(result.errorCount) error(s), \(result.warningCount) warning(s)")
             ],
             structuredContent: result)
     } catch {
@@ -289,7 +285,7 @@ private func handleValidateProject(service: MoqService, handle: String) async th
 private func handleSaveProject(service: MoqService, handle: String) async throws -> CallTool.Result {
     do {
         try await service.saveProject(handle: handle)
-        return try CallTool.Result(content: [.text(text: "Saved", annotations: nil, _meta: nil)])
+        return try CallTool.Result(content: [.text("Saved")])
     } catch {
         return try toolError(error)
     }
@@ -310,7 +306,7 @@ private func handleImportHAR(
         return try CallTool.Result(
             content: [
                 .text(
-                    text: "Imported \(summary.newEndpointCount) new endpoint(s) from HAR", annotations: nil, _meta: nil)
+                    "Imported \(summary.newEndpointCount) new endpoint(s) from HAR")
             ],
             structuredContent: summary)
     } catch {
@@ -331,8 +327,7 @@ private func handleImportOpenAPI(
         return try CallTool.Result(
             content: [
                 .text(
-                    text: "Imported \(summary.newEndpointCount) new endpoint(s) from OpenAPI", annotations: nil,
-                    _meta: nil)
+                    "Imported \(summary.newEndpointCount) new endpoint(s) from OpenAPI")
             ],
             structuredContent: summary)
     } catch {

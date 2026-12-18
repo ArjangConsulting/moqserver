@@ -20,7 +20,7 @@ struct ToolErrorPayload: Codable {
 func toolError(code: String, message: String) throws -> CallTool.Result {
     let payload = ToolErrorPayload(code: code, message: message)
     return try CallTool.Result(
-        content: [.text(text: "\(code): \(message)", annotations: nil, _meta: nil)],
+        content: [.text("\(code): \(message)")],
         structuredContent: payload, isError: true)
 }
 

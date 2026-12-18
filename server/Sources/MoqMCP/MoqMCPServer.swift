@@ -32,8 +32,8 @@ public func makeMoqMCPServer() async -> Server {
         )
     )
 
-    registerResourceHandlers(on: server, service: service, handle: handle)
-    registerToolHandlers(on: server, service: service, handle: handle)
+    await registerResourceHandlers(on: server, service: service, handle: handle)
+    await registerToolHandlers(on: server, service: service, handle: handle)
 
     return server
 }
