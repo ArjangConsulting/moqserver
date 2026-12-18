@@ -119,6 +119,25 @@ struct ProjectQueueTests {
         #expect(await log.entries == ["after"])
     }
 
+    @Test("a request that is already cancelled does not run")
+    func alreadyCancelled() async throws {
+        let queue = ProjectQueue()
+        let ran = Log()
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await queue.run {
+                await ran.begin("work")
+                await ran.end()
+            }
+        }
+        await #expect(throws: CancellationError.self) {
+            try await task.value
+        }
+        #expect(await ran.entries.isEmpty)
+        #expect(queue.waitingCount == 0)
+        try await queue.run {}
+    }
+
     @Test("an error from the work frees the queue")
     func errorFreesQueue() async throws {
         struct Failure: Error {}

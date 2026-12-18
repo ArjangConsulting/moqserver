@@ -6,6 +6,9 @@ import Synchronization
 /// a call that overlapped an import could read a half-merged project or write between its
 /// endpoints. Callers wait instead of failing: a request that is cancelled while it waits leaves
 /// the queue without running, and the work after it moves up.
+///
+/// The SDK starts a task per request, so two requests sent back to back may reach the queue in
+/// either order. Clients that need one call to see another's result await its response first.
 final class ProjectQueue: Sendable {
     private struct Waiter {
         let id: UInt64
@@ -32,6 +35,7 @@ final class ProjectQueue: Sendable {
     func run<Output>(_ work: () async throws -> Output) async throws -> Output {
         try await enter()
         defer { leave() }
+        try Task.checkCancellation()
         return try await work()
     }
 

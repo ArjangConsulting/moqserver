@@ -94,8 +94,9 @@ It also publishes the four `server/skills/*/SKILL.md` files as MCP skills (`skil
 `skill://` entries in `resources/list`). They are compiled in through the symlinks in
 `Sources/MoqMCP/Skills/`, so edit the files under `server/skills/`; a test checks that the
 published copies match them. `moq_import_har` and `moq_import_openapi` may run as MCP tasks and
-report progress per stage. A process runs its requests one at a time in arrival order
-(`ProjectQueue`): a call made during an import waits rather than failing. `serverInfo.version` is
+report progress per stage. A process runs its requests one at a time (`ProjectQueue`): a call
+made during an import waits rather than failing. Requests sent back to back may reach the queue
+in either order, so clients await a response before a call that depends on it. `serverInfo.version` is
 the release stamped by `scripts/stamp-build-info.sh`, or `unreleased` for a source build.
 
 ## Authoring CLI
