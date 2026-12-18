@@ -76,6 +76,14 @@ Update by downloading or pulling the new bare SemVer release. Uninstall the serv
 
 Stable Studio releases are signed: macOS DMGs are Developer ID signed and notarized, and Linux DEBs include a detached GPG signature. Explicit SemVer prereleases such as `1.2.0-rc.1` may be unsigned. Every release includes SHA-256 checksums, an SBOM, and GitHub artifact attestations.
 
+### MCP skills and imports
+
+The standalone `moq-mcp` binary includes the four [moqserver skills](server/skills). Clients can discover them with `skills/list` or read the `skill://` entries in `resources/list`.
+
+HAR and OpenAPI imports support optional MCP tasks. Clients can poll task status or run imports inline. Clients that support progress notifications can supply a progress token for reading, parsing, merging and completion. Tasks using protocol 2026-07-28 expose these stages through status messages.
+
+Each process owns one project session. Wait for an import to finish before calling other tools. If a call returns `session_busy`, retry after the active operation finishes. Cancellation can stop an import before it starts writing endpoints. Once writes begin, cancellation does not roll them back. Check the project before retrying a cancelled import.
+
 ## Documentation
 
 - [`docs/API_GUIDE.md`](docs/API_GUIDE.md): server CLI, format, variants, auth, Admin API, and Docker

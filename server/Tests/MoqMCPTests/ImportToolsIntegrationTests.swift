@@ -5,17 +5,31 @@ import Testing
 @testable import MoqMCP
 
 struct ImportToolsIntegrationTests {
-    func connectedClient() async throws -> Client {
+    func connectedClient(configuration: Client.Configuration = .init()) async throws -> Client {
         let server = try await makeMoqMCPServer()
         let (clientTransport, serverTransport) = InMemoryTransport.makePair()
         try await server.start(transport: serverTransport)
-        let client = Client(name: "test-client", version: "1.0")
+        let client = Client(name: "test-client", version: "1.0", configuration: configuration)
         _ = try await client.connect(transport: clientTransport)
         return client
     }
 
     func tempPath(_ label: String) -> String {
         (NSTemporaryDirectory() as NSString).appendingPathComponent("mcp-import-\(label)-\(UUID().uuidString).moqproj")
+    }
+
+    @Test("an import holds the session exclusively until its work finishes")
+    func exclusiveImport() throws {
+        let session = ImportCoordination()
+        let ordinary = try #require(session.acquire(isImport: false))
+        #expect(session.acquire(isImport: true) == nil)
+        ordinary.release()
+        let running = try #require(session.acquire(isImport: true))
+        ordinary.release()
+        #expect(session.acquire(isImport: false) == nil)
+        #expect(session.acquire(isImport: true) == nil)
+        running.release()
+        #expect(session.acquire(isImport: false) != nil)
     }
 
     @Test("moq_import_har adds endpoints to the open project and redacts secrets")
@@ -44,11 +58,19 @@ struct ImportToolsIntegrationTests {
             """
         try har.write(toFile: harPath, atomically: true, encoding: .utf8)
 
-        let client = try await connectedClient()
+        let client = try await connectedClient(configuration: .init(protocolMode: .handshake))
         _ = try await client.callTool(
             name: "moq_create_project", arguments: ["path": .string(projectPath), "name": .string("T")])
 
-        let result = try await client.callTool(name: "moq_import_har", arguments: ["path": .string(harPath)])
+        let request = try await client.startToolCall(
+            name: "moq_import_har", arguments: ["path": .string(harPath)], meta: Metadata(progressToken: .random))
+        var steps: [Double] = []
+        for await update in request.progress {
+            steps.append(update.progress)
+            #expect(update.total == 3)
+        }
+        let result = try await request.value
+        #expect(steps == [0, 1, 2, 3])
         #expect(result.isError != true)
 
         let listed = try await client.callTool(name: "moq_list_endpoints")
@@ -69,8 +91,10 @@ struct ImportToolsIntegrationTests {
         #expect(!onDisk.contains("super-secret"))
     }
 
-    @Test("moq_import_openapi merges into an existing endpoint without dropping its variants")
-    func importOpenAPIMergesWithoutDroppingVariants() async throws {
+    @Test(
+        "moq_import_openapi merges into an existing endpoint without dropping its variants",
+        arguments: [Client.ProtocolMode.handshake, .automatic])
+    func importOpenAPIMergesWithoutDroppingVariants(mode: Client.ProtocolMode) async throws {
         let projectPath = tempPath("openapi-merge")
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
         let specPath = (NSTemporaryDirectory() as NSString).appendingPathComponent("import-\(UUID().uuidString).yaml")
@@ -91,7 +115,16 @@ struct ImportToolsIntegrationTests {
             """
         try spec.write(toFile: specPath, atomically: true, encoding: .utf8)
 
-        let client = try await connectedClient()
+        var configuration: Client.Configuration = [
+            .tasks(minimumPollInterval: .milliseconds(20), augmentation: .whenSupported)
+        ]
+        configuration.protocolMode = mode
+        let client = try await connectedClient(configuration: configuration)
+        let tools = try await client.listTools().tools
+        if mode == .handshake {
+            let optional = tools.filter { $0.execution?.taskSupport == .optional }
+            #expect(Set(optional.map(\.name)) == ["moq_import_har", "moq_import_openapi"])
+        }
         _ = try await client.callTool(
             name: "moq_create_project", arguments: ["path": .string(projectPath), "name": .string("T")])
         _ = try await client.callTool(
@@ -103,7 +136,15 @@ struct ImportToolsIntegrationTests {
                 "endpoint_id": .string("get-users"), "name": .string("hand-authored"), "status": .int(404),
             ])
 
-        let result = try await client.callTool(name: "moq_import_openapi", arguments: ["source": .string(specPath)])
+        let submission = try await client.submitToolCall(
+            name: "moq_import_openapi", arguments: ["source": .string(specPath)])
+        guard case .task(let task) = submission else {
+            Issue.record("Expected an import task")
+            return
+        }
+        let result = try await task.result()
+        let snapshot = try await task.snapshot()
+        #expect(snapshot.status == .completed)
         #expect(result.isError != true)
 
         let saved = try await client.callTool(name: "moq_save_project")

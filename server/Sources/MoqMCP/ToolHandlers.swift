@@ -1,5 +1,8 @@
 import Foundation
+import Synchronization
+
 import MCP
+
 import MoqCore
 import MoqFormat
 import MoqService
@@ -10,10 +13,22 @@ import MoqService
 /// adapter. `moq-mcp` runs one implicit session per stdio process, so `handle` is fixed for the
 /// process's lifetime rather than something a tool call ever specifies.
 func registerToolHandlers(on server: Server, service: MoqService, handle: String) async {
+    let session = ImportCoordination()
     await server.setHandler(for: ListTools.self) { _, _ in
         .init(tools: moqTools)
     }
-    await server.setHandler(for: CallTool.self) { params, _ in
+    await server.setHandler(for: CallTool.self) { params, context in
+        let isImport = params.name == "moq_import_har" || params.name == "moq_import_openapi"
+        guard let permit = session.acquire(isImport: isImport) else {
+            return try toolError(code: "session_busy", message: "Wait for the active project operation before retrying.")
+        }
+        if isImport {
+            return try await context.runAsTask { task in
+                defer { permit.release() }
+                return try await handleImport(params, service: service, handle: handle, task: task)
+            }
+        }
+        defer { permit.release() }
         do {
             return try await dispatch(params, service: service, handle: handle)
         } catch let error as MCPError {
@@ -54,10 +69,6 @@ private func dispatch(
         return try await handleValidateProject(service: service, handle: handle)
     case "moq_save_project":
         return try await handleSaveProject(service: service, handle: handle)
-    case "moq_import_har":
-        return try await handleImportHAR(params, service: service, handle: handle)
-    case "moq_import_openapi":
-        return try await handleImportOpenAPI(params, service: service, handle: handle)
     default:
         throw MCPError.methodNotFound("Unknown tool: \(params.name)")
     }
@@ -293,45 +304,78 @@ private func handleSaveProject(service: MoqService, handle: String) async throws
 
 // MARK: - Import
 
-private func handleImportHAR(
-    _ params: CallTool.Parameters, service: MoqService, handle: String
-) async throws
-    -> CallTool.Result
-{
+private func handleImport(
+    _ params: CallTool.Parameters, service: MoqService, handle: String, task: TaskContext
+) async throws -> CallTool.Result {
+    let progress: @Sendable (MoqService.ImportStage) async throws -> Void = { stage in
+        let (step, message): (Double, String) =
+            switch stage {
+            case .reading: (0, "Reading import source")
+            case .parsing: (1, "Parsing import source")
+            case .merging: (2, "Merging endpoints")
+            }
+        try Task.checkCancellation()
+        await task.setStatusMessage(message)
+        try await task.reportProgress(step, total: 3, message: message)
+    }
+    let format = params.name == "moq_import_har" ? "HAR" : "OpenAPI"
+    let summary: ImportSummary
     do {
-        let input = try decodeArguments(ImportHARInput.self, from: params.arguments)
         let common = try decodeArguments(ImportInputCommon.self, from: params.arguments ?? [:])
         let autosave = try autosaveFlag(from: params.arguments)
-        let summary = try await service.importHAR(handle: handle, input: input, common: common, autosave: autosave)
-        return try CallTool.Result(
-            content: [
-                .text(
-                    "Imported \(summary.newEndpointCount) new endpoint(s) from HAR")
-            ],
-            structuredContent: summary)
+        if params.name == "moq_import_har" {
+            let input = try decodeArguments(ImportHARInput.self, from: params.arguments)
+            summary = try await service.importHAR(
+                handle: handle, input: input, common: common, autosave: autosave, progress: progress)
+        } else {
+            let input = try decodeArguments(ImportOpenAPIInput.self, from: params.arguments)
+            summary = try await service.importOpenAPI(
+                handle: handle, input: input, common: common, autosave: autosave, progress: progress)
+        }
     } catch {
+        try Task.checkCancellation()
+        await task.setStatusMessage("Import failed")
         return try toolError(error)
     }
+    await task.setStatusMessage("Import complete")
+    try await task.reportProgress(3, total: 3, message: "Import complete")
+    return try CallTool.Result(
+        content: [.text("Imported \(summary.newEndpointCount) new endpoint(s) from \(format)")],
+        structuredContent: summary)
 }
 
-private func handleImportOpenAPI(
-    _ params: CallTool.Parameters, service: MoqService, handle: String
-) async throws
-    -> CallTool.Result
-{
-    do {
-        let input = try decodeArguments(ImportOpenAPIInput.self, from: params.arguments)
-        let common = try decodeArguments(ImportInputCommon.self, from: params.arguments ?? [:])
-        let autosave = try autosaveFlag(from: params.arguments)
-        let summary = try await service.importOpenAPI(handle: handle, input: input, common: common, autosave: autosave)
-        return try CallTool.Result(
-            content: [
-                .text(
-                    "Imported \(summary.newEndpointCount) new endpoint(s) from OpenAPI")
-            ],
-            structuredContent: summary)
-    } catch {
-        return try toolError(error)
+final class ImportCoordination: Sendable {
+    private let state = Mutex((importing: false, active: 0))
+
+    func acquire(isImport: Bool) -> Permit? {
+        state.withLock { state in
+            guard !state.importing, !isImport || state.active == 0 else { return nil }
+            state.importing = isImport
+            state.active += 1
+            return Permit {
+                self.state.withLock {
+                    $0.active -= 1
+                    $0.importing = false
+                }
+            }
+        }
+    }
+
+    final class Permit: Sendable {
+        private let action: Mutex<(@Sendable () -> Void)?>
+
+        init(_ release: @escaping @Sendable () -> Void) {
+            action = Mutex(release)
+        }
+
+        func release() {
+            action.withLock {
+                $0?()
+                $0 = nil
+            }
+        }
+
+        deinit { release() }
     }
 }
 

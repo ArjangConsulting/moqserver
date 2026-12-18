@@ -33,6 +33,7 @@ public func makeMoqMCPServer() async throws -> Server {
     )
 
     await registerResourceHandlers(on: server, service: service, handle: handle)
+    await server.serveTasks(with: TaskManager(configuration: [.pollInterval(.milliseconds(250))]))
     await registerToolHandlers(on: server, service: service, handle: handle)
 
     let skills: [(String, [UInt8])] = [
@@ -274,7 +275,8 @@ let moqTools: [Tool] = [
                 "autosave": ["type": "boolean", "default": true],
             ],
             "required": ["path"],
-        ])
+        ]),
+        execution: .taskOptional
     ),
     Tool(
         name: "moq_import_openapi",
@@ -302,6 +304,7 @@ let moqTools: [Tool] = [
                 "autosave": ["type": "boolean", "default": true],
             ],
             "required": ["source"],
-        ])
+        ]),
+        execution: .taskOptional
     ),
 ]
