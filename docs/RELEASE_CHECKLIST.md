@@ -15,6 +15,11 @@ Releases use bare SemVer tags such as `1.2.3` and `1.2.3-rc.1`. Do not prefix ta
 - [ ] Build the mobile samples or confirm the `Mobile Samples` workflow is green.
 - [ ] Review dependency and container scan results.
 - [ ] Draft compatibility or migration notes. The workflow publishes the release with generated notes; add yours to it once it is published. State the supported hosts: Linux x86_64 and the container image, and macOS 27 or later for the macOS archives and Studio.
+- [ ] Put the breaking changes of the first release with project variables in its release notes (GitHub Release text only; never a `CHANGELOG.md`):
+  - `{{baseURL}}` is no longer derived from the request's `Host`. A bundle that used it must declare `variables: {baseURL: ...}` in `project.yml` (`moq-author variable set --name baseURL --value ...`) and set the address per run with `--variable baseURL=...` or `MOQ_VAR_baseURL`, for example `http://10.0.2.2:8080` for an Android emulator. Without a declaration the text `{{baseURL}}` is served as written and validation warns with `W_UNDECLARED_VARIABLE`.
+  - Variable references are the exact form `{{name}}` only, with no escape syntax; an override for a name the bundle does not declare stops startup.
+  - The macOS binaries and Studio need macOS 27 or later (Vapor 5); Linux and the container image are unchanged for users. The image is `linux/amd64` only.
+  - The server cannot see a request's `Host` header (Vapor 5 moves it into the request authority), so `Host` cannot be required, matched or recorded; match on `X-Forwarded-Host` or another header the client sends.
 
 ## Signing Preflight
 
