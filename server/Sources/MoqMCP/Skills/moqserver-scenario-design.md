@@ -1,0 +1,1 @@
+../../../skills/moqserver-scenario-design/SKILL.md

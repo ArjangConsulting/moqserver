@@ -1,0 +1,1 @@
+../../../skills/moqserver-authoring/SKILL.md

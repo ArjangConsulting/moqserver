@@ -6,6 +6,7 @@ FROM swift:6.4.3-jammy@sha256:a76121ceda0315af40b7c15e71a8447248a318787b0d8b41b2
 WORKDIR /app
 COPY Package.swift Package.resolved ./
 RUN swift package resolve
+COPY skills/ skills/
 COPY Sources/ Sources/
 COPY scripts/stamp-build-info.sh scripts/
 # Release images pass both; local builds leave them empty and report an unreleased build.

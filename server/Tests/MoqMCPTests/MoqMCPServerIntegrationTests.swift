@@ -12,7 +12,7 @@ import Testing
 /// alongside these tests.
 struct MoqMCPServerIntegrationTests {
     func connectedClient(mode: Client.ProtocolMode = .automatic) async throws -> Client {
-        let server = await makeMoqMCPServer()
+        let server = try await makeMoqMCPServer()
         let (clientTransport, serverTransport) = InMemoryTransport.makePair()
         try await server.start(transport: serverTransport)
         let client = Client(name: "test-client", version: "1.0", configuration: .init(protocolMode: mode))
@@ -22,6 +22,24 @@ struct MoqMCPServerIntegrationTests {
 
     func tempPath(_ label: String) -> String {
         (NSTemporaryDirectory() as NSString).appendingPathComponent("mcp-it-\(label)-\(UUID().uuidString).moqproj")
+    }
+
+    @Test("published skills match the checked-in instructions")
+    func skills() async throws {
+        let client = try await connectedClient()
+        let skills = try await client.listSkills().skills
+        let directory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("skills")
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            .filter { $0.hasPrefix("moqserver-") }
+        #expect(Set(skills.compactMap(\.name)) == Set(names))
+        for entry in skills {
+            let loaded = try await client.loadSkill(entry)
+            let source = directory.appendingPathComponent(try #require(entry.name)).appendingPathComponent("SKILL.md")
+            let expected = try String(contentsOf: source, encoding: .utf8)
+            #expect(loaded.content == expected)
+        }
     }
 
     @Test("lists every registered tool")
@@ -55,7 +73,8 @@ struct MoqMCPServerIntegrationTests {
         let client = try await connectedClient()
         let resources = try await client.listResources().resources
         let uris = Set(resources.map(\.uri))
-        #expect(uris == ["moq://schema/moqproj.json", "moq://docs/authoring-rules", "moq://project/current"])
+        let skillURIs = try await client.listSkills().skills.map(\.uri)
+        #expect(uris == Set(skillURIs).union(["moq://schema/moqproj.json", "moq://docs/authoring-rules", "moq://project/current"]))
     }
 
     @Test("moq://schema/moqproj.json resource returns the real schema, byte-for-byte")

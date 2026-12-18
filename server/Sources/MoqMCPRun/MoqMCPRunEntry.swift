@@ -13,7 +13,7 @@ struct MoqMCPRunEntry {
             StreamLogHandler.standardError(label: label)
         }
 
-        let server = await makeMoqMCPServer()
+        let server = try await makeMoqMCPServer()
         try await server.start(transport: StdioTransport())
         try await server.waitUntilFinished()
     }

@@ -123,7 +123,13 @@ let package = Package(
                 .target(name: "MoqService"),
                 .product(name: "MCP", package: "swift-sdk"),
             ],
-            path: "Sources/MoqMCP"
+            path: "Sources/MoqMCP",
+            resources: [
+                .embedInCode("Skills/moqserver-authoring.md"),
+                .embedInCode("Skills/moqserver-request-validation.md"),
+                .embedInCode("Skills/moqserver-scenario-design.md"),
+                .embedInCode("Skills/moqserver-serving-for-tests.md"),
+            ]
         ),
 
         // MARK: - MoqMCPRun

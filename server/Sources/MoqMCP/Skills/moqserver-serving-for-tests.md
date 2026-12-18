@@ -1,0 +1,1 @@
+../../../skills/moqserver-serving-for-tests/SKILL.md

@@ -12,7 +12,7 @@ import MoqService
 /// `moq-format` JSON-RPC adapter — this function only wires MCP's tool/resource protocol onto it.
 /// `moq-mcp` runs one implicit session per stdio process, matching its one-agent-one-process
 /// model, so a single handle is opened here and threaded through every handler.
-public func makeMoqMCPServer() async -> Server {
+public func makeMoqMCPServer() async throws -> Server {
     let service = MoqService(allowNetworkImport: ProcessInfo.processInfo.environment["MOQ_MCP_ALLOW_NETWORK"] == "1")
     let handle = await service.openSession()
 
@@ -35,6 +35,16 @@ public func makeMoqMCPServer() async -> Server {
     await registerResourceHandlers(on: server, service: service, handle: handle)
     await registerToolHandlers(on: server, service: service, handle: handle)
 
+    let skills: [(String, [UInt8])] = [
+        ("moqserver-authoring", PackageResources.moqserver_authoring_md),
+        ("moqserver-request-validation", PackageResources.moqserver_request_validation_md),
+        ("moqserver-scenario-design", PackageResources.moqserver_scenario_design_md),
+        ("moqserver-serving-for-tests", PackageResources.moqserver_serving_for_tests_md),
+    ]
+    let packages = try skills.map { name, bytes in
+        try SkillPackage(path: name, files: ["SKILL.md": Data(bytes)])
+    }
+    await server.serveSkills(packages)
     return server
 }
 

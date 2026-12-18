@@ -6,7 +6,7 @@ import Testing
 
 struct ImportToolsIntegrationTests {
     func connectedClient() async throws -> Client {
-        let server = await makeMoqMCPServer()
+        let server = try await makeMoqMCPServer()
         let (clientTransport, serverTransport) = InMemoryTransport.makePair()
         try await server.start(transport: serverTransport)
         let client = Client(name: "test-client", version: "1.0")
