@@ -70,6 +70,10 @@ private func project(
         projectPath: projectPath)
 }
 
+private func resolved(_ declared: [String: String]) throws -> ResolvedVariables {
+    try ProjectVariables.resolve(declared: declared, overrides: VariableOverrides())
+}
+
 @Suite("variables: in project.yml loads and writes")
 struct ProjectVariablesLoadWriteTests {
     @Test("The loader reads variables as strings")
@@ -196,5 +200,233 @@ struct ProjectVariablesLoadWriteTests {
         #expect(withVariables.variables == ["b": "2"])
         #expect(withVariables.redact == manifest.redact)
         #expect(withVariables.replacing(variables: ["a": "1"]) == manifest)
+    }
+}
+
+@Suite("ProjectValidator checks variables and references to them")
+struct ProjectVariablesValidationTests {
+    let validator = ProjectValidator()
+
+    @Test("An invalid name is an error on project.yml")
+    func invalidName() {
+        let diagnostics = validator.validate(
+            project(variables: ["base-url": "x", "ok": "y"], variants: [ProjectVariant(name: "ok", status: 200)]))
+        let errors = diagnostics.filter { $0.code == .invalidVariableName }
+        #expect(errors.count == 1)
+        #expect(errors.first?.severity == .error)
+        #expect(errors.first?.file == "project.yml")
+        #expect(errors.first?.field == "variables.base-url")
+    }
+
+    @Test("A value with a control character is an error that does not quote the value")
+    func controlCharacterValue() {
+        let diagnostics = validator.validate(
+            project(variables: ["token": "line\nbreak"], variants: [ProjectVariant(name: "ok", status: 200)]))
+        let errors = diagnostics.filter { $0.code == .invalidVariableValue }
+        #expect(errors.count == 1)
+        #expect(errors.first?.severity == .error)
+        #expect(errors.first?.field == "variables.token")
+        #expect(errors.first?.message.contains("line") == false)
+    }
+
+    @Test("A declared reference and an empty value raise nothing")
+    func declaredIsClean() {
+        let diagnostics = validator.validate(
+            project(
+                variables: ["host": "", "_x": "1"],
+                variants: [
+                    ProjectVariant(
+                        name: "ok", isDefault: true, status: 200, headers: ["Location": "{{host}}/a"],
+                        body: .object(["next": .string("{{host}}/{{_x}}")]))
+                ]))
+        #expect(diagnostics.filter { $0.code == .undeclaredVariable || $0.severity == .error }.isEmpty)
+    }
+
+    @Test("Undeclared references in a header and an inline body are warnings with their location")
+    func undeclaredInline() {
+        let diagnostics = validator.validate(
+            project(
+                variables: ["host": "h"],
+                variants: [
+                    ProjectVariant(
+                        name: "ok", isDefault: true, status: 200,
+                        headers: ["Content-Type": "text/plain", "Location": "{{scheme}}://{{host}}"],
+                        body: .string("{{count}} items, {{count}} again, {{ spaced }}"))
+                ]))
+        let warnings = diagnostics.filter { $0.code == .undeclaredVariable }
+        #expect(warnings.allSatisfy { $0.severity == .warning })
+        #expect(warnings.allSatisfy { $0.endpointID == "users" && $0.variantName == "ok" })
+        #expect(warnings.allSatisfy { $0.file == "endpoints/users.yml" })
+        #expect(warnings.map(\.field) == ["variants[0].headers.Location", "variants[0].body"])
+        #expect(warnings.first?.message.contains("{{scheme}}") == true)
+        #expect(warnings.last?.message.contains("{{count}}") == true)
+    }
+
+    @Test("A textual fixture with an undeclared reference warns on the fixture file")
+    func undeclaredInFixture() throws {
+        let bundle = try TemporaryBundle(
+            manifestYAML: manifestHead, fixtures: ["users.json": Data(#"{"next":"{{baseURL}}/page/2"}"#.utf8)])
+        defer { bundle.remove() }
+        let diagnostics = validator.validate(
+            project(
+                variables: nil,
+                variants: [
+                    ProjectVariant(
+                        name: "ok", isDefault: true, status: 200, headers: ["Content-Type": "application/json"],
+                        bodyFile: "fixtures/users.json")
+                ],
+                projectPath: bundle.path))
+        let warnings = diagnostics.filter { $0.code == .undeclaredVariable }
+        #expect(warnings.count == 1)
+        #expect(warnings.first?.file == "fixtures/users.json")
+        #expect(warnings.first?.field == "variants[0].body_file")
+        #expect(warnings.first?.message.contains("{{baseURL}}") == true)
+    }
+
+    @Test("Bodies the server does not render raise no warning")
+    func unrenderedBodiesAreSkipped() throws {
+        let bundle = try TemporaryBundle(
+            manifestYAML: manifestHead, fixtures: ["logo.png": Data("{{baseURL}}".utf8)])
+        defer { bundle.remove() }
+        let diagnostics = validator.validate(
+            project(
+                variables: nil,
+                variants: [
+                    ProjectVariant(
+                        name: "binary", isDefault: true, status: 200, headers: ["Content-Type": "image/png"],
+                        bodyFile: "fixtures/logo.png"),
+                    ProjectVariant(
+                        name: "base64", status: 200, headers: ["Content-Type": "text/plain"],
+                        body: .string(Data("{{baseURL}}".utf8).base64EncodedString()), bodyEncoding: .base64),
+                    ProjectVariant(
+                        name: "untyped", status: 200, headers: ["X-Trace": "1"], body: .string("{{baseURL}}")),
+                ],
+                projectPath: bundle.path))
+        #expect(diagnostics.filter { $0.code == .undeclaredVariable }.isEmpty)
+    }
+}
+
+@Suite("ProjectToRuntimeConverter renders variables")
+struct ProjectVariablesConversionTests {
+    private func convert(
+        _ variants: [ProjectVariant], variables declared: [String: String], projectPath: String = "/tmp/x.moqproj"
+    ) throws -> [ResponseVariant] {
+        let source = project(variables: declared, variants: variants, projectPath: projectPath)
+        let endpoints = try ProjectToRuntimeConverter.convert(source, variables: try resolved(declared))
+        return try #require(endpoints.first).variants
+    }
+
+    @Test("A structured inline body served as JSON gets JSON-escaped values")
+    func inlineStructuredJSON() throws {
+        let variants = try convert(
+            [
+                ProjectVariant(
+                    name: "ok", status: 200, body: .object(["next": .string("{{host}}/page/2"), "n": .int(1)]))
+            ],
+            variables: ["host": "http://api.example.test/\"quoted\""])
+        let body = try #require(variants.first?.body)
+        let parsed = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(parsed["next"] as? String == "http://api.example.test/\"quoted\"/page/2")
+    }
+
+    @Test("An inline string body served as text gets raw values")
+    func inlineText() throws {
+        let variants = try convert(
+            [
+                ProjectVariant(
+                    name: "ok", status: 200, headers: ["Content-Type": "text/plain; charset=utf-8"],
+                    body: .string("Visit {{host}} \"now\" {{unknown}}"))
+            ],
+            variables: ["host": "a\"b"])
+        #expect(variants.first?.body == Data("Visit a\"b \"now\" {{unknown}}".utf8))
+    }
+
+    @Test("A textual fixture is rendered; the file on disk is not changed")
+    func fixture() throws {
+        let original = Data(#"{"next":"{{host}}/page/2"}"#.utf8)
+        let bundle = try TemporaryBundle(manifestYAML: manifestHead, fixtures: ["users.json": original])
+        defer { bundle.remove() }
+        let variants = try convert(
+            [
+                ProjectVariant(
+                    name: "ok", status: 200, headers: ["Content-Type": "application/vnd.api+json"],
+                    bodyFile: "fixtures/users.json")
+            ],
+            variables: ["host": "http://api.example.test"], projectPath: bundle.path)
+        #expect(variants.first?.body == Data(#"{"next":"http://api.example.test/page/2"}"#.utf8))
+        let onDisk = try Data(
+            contentsOf: URL(fileURLWithPath: (bundle.path as NSString).appendingPathComponent("fixtures/users.json")))
+        #expect(onDisk == original)
+    }
+
+    @Test("A binary fixture and a base64 body are served byte for byte")
+    func binaryUntouched() throws {
+        let binary = Data([0x89, 0x50, 0x4E, 0x47]) + Data("{{host}}".utf8)
+        let bundle = try TemporaryBundle(manifestYAML: manifestHead, fixtures: ["logo.png": binary])
+        defer { bundle.remove() }
+        let encoded = Data("{{host}}".utf8)
+        let variants = try convert(
+            [
+                ProjectVariant(
+                    name: "png", status: 200, headers: ["Content-Type": "image/png"], bodyFile: "fixtures/logo.png"),
+                ProjectVariant(
+                    name: "base64", status: 200, headers: ["Content-Type": "text/plain"],
+                    body: .string(encoded.base64EncodedString()), bodyEncoding: .base64),
+            ],
+            variables: ["host": "h"], projectPath: bundle.path)
+        #expect(variants.first?.body == binary)
+        #expect(variants.last?.body == encoded)
+    }
+
+    @Test("Every header value is rendered without escaping, Content-Type included")
+    func headers() throws {
+        let variants = try convert(
+            [
+                ProjectVariant(
+                    name: "created", status: 201,
+                    headers: ["Location": "{{host}}/users/1", "Content-Type": "{{type}}", "X-Other": "{{other}}"],
+                    body: .string("\"{{host}}\""))
+            ],
+            variables: ["host": "http://api.example.test", "type": "application/json"])
+        let headers = try #require(variants.first?.headers)
+        #expect(headers.first { $0.0 == "Location" }?.1 == "http://api.example.test/users/1")
+        #expect(headers.first { $0.0 == "Content-Type" }?.1 == "application/json")
+        #expect(headers.first { $0.0 == "X-Other" }?.1 == "{{other}}")
+        #expect(variants.first?.body == Data("\"http://api.example.test\"".utf8))
+    }
+
+    @Test("A rendered header value with CR, LF or NUL is a conversion error")
+    func headerInjection() throws {
+        for value in ["a\r\nX-Injected: 1", "a\nb", "a\u{0}b"] {
+            let expected = ProjectConversionError.invalidRenderedHeader(
+                endpointID: "users", variant: "ok", header: "X-Value")
+            #expect(throws: expected) {
+                try convert(
+                    [ProjectVariant(name: "ok", status: 200, headers: ["X-Value": "{{v}}"])], variables: ["v": value])
+            }
+        }
+    }
+
+    @Test("Overrides reach the rendered body")
+    func overrides() throws {
+        let declared = ["host": "http://localhost:8080"]
+        let source = project(
+            variables: declared, variants: [ProjectVariant(name: "ok", status: 200, body: .string("{{host}}"))])
+        let variables = try ProjectVariables.resolve(
+            declared: declared, overrides: try VariableOverrides(arguments: ["host=http://10.0.2.2:8080"]))
+        let endpoints = try ProjectToRuntimeConverter.convert(source, variables: variables)
+        #expect(endpoints.first?.variants.first?.body == Data("http://10.0.2.2:8080".utf8))
+    }
+
+    @Test("The variable-free convert serves references as written")
+    func legacyConvertUnchanged() throws {
+        let source = project(
+            variables: ["host": "h"],
+            variants: [
+                ProjectVariant(name: "ok", status: 200, headers: ["X-Host": "{{host}}"], body: .string("{{host}}"))
+            ])
+        let variant = try #require(try ProjectToRuntimeConverter.convert(source).first?.variants.first)
+        #expect(variant.body == Data("{{host}}".utf8))
+        #expect(variant.headers.first { $0.0 == "X-Host" }?.1 == "{{host}}")
     }
 }

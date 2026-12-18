@@ -70,5 +70,7 @@ struct ProjectVariablesServiceTests {
         let saved = try ProjectLoader().load(from: path)
         #expect(saved.manifest.variables == variables)
         #expect(saved.manifest.redact == redact)
+        let undeclared = ProjectValidator().validate(saved).filter { $0.code == .undeclaredVariable }
+        #expect(undeclared.isEmpty)
     }
 }

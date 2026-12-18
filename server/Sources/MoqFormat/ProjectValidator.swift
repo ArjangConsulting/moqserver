@@ -583,6 +583,7 @@ public struct ProjectValidator: ProjectValidating {
         diagnostics.append(contentsOf: validateAddons(project))
         diagnostics.append(contentsOf: validateRedact(project.manifest.redact))
         diagnostics.append(contentsOf: validateScenarios(project))
+        diagnostics.append(contentsOf: validateVariables(project))
         diagnostics.append(
             contentsOf: validateRulePatterns(
                 [("required_headers", project.manifest.globalRules?.requiredHeaders)],
@@ -733,6 +734,77 @@ public struct ProjectValidator: ProjectValidating {
                                 + "Available: \(available).",
                             file: "project.yml", field: variantField, code: .scenarioUnknownVariant,
                             endpointID: endpointID))
+                }
+            }
+        }
+        return diagnostics
+    }
+
+    // MARK: - Variable Validation
+
+    /// Declared names and values, then references to undeclared names wherever the server
+    /// renders: every response header value and every body served as text. Such a reference is
+    /// served as written, so it is a warning, not an error.
+    private func validateVariables(_ project: MoqProject) -> [ValidationDiagnostic] {
+        var diagnostics: [ValidationDiagnostic] = []
+        let declared = project.manifest.variables ?? [:]
+        for (name, value) in declared.sorted(by: { $0.key < $1.key }) {
+            let field = "variables.\(name)"
+            if !ProjectVariables.isValidName(name) {
+                diagnostics.append(
+                    .init(
+                        severity: .error,
+                        message: "Variable name \"\(name)\" must match \(ProjectVariables.namePattern).",
+                        file: "project.yml", field: field, code: .invalidVariableName))
+            }
+            if ProjectVariables.containsControlCharacter(value) {
+                diagnostics.append(
+                    .init(
+                        severity: .error,
+                        message: "The value of variable \"\(name)\" must not contain control characters.",
+                        file: "project.yml", field: field, code: .invalidVariableValue))
+            }
+        }
+
+        let defaults = try? ProjectVariables.resolve(declared: declared, overrides: VariableOverrides())
+        for endpoint in project.endpoints {
+            let fileName = "endpoints/\(endpoint.id).yml"
+            for (index, variant) in endpoint.variants.enumerated() {
+                let variantField = "variants[\(index)]"
+                func warnUndeclared(in names: [String], file: String, field: String) {
+                    for name in names where declared[name] == nil {
+                        diagnostics.append(
+                            .init(
+                                severity: .warning,
+                                message:
+                                    "{{\(name)}} refers to a variable that is not declared under variables: in "
+                                    + "project.yml, so it is served as written.",
+                                file: file, field: field, code: .undeclaredVariable, endpointID: endpoint.id,
+                                variantName: variant.name))
+                    }
+                }
+
+                for (header, value) in (variant.headers ?? [:]).sorted(by: { $0.key < $1.key }) {
+                    warnUndeclared(
+                        in: ResponseTemplate.references(in: value), file: fileName,
+                        field: "\(variantField).headers.\(header)")
+                }
+
+                let headers = try? ProjectToRuntimeConverter.responseHeaders(
+                    variant, variables: defaults, endpointID: endpoint.id)
+                let contentType = headers.flatMap(ProjectToRuntimeConverter.servedContentType)
+                guard ProjectToRuntimeConverter.rendersBody(variant, contentType: contentType) else { continue }
+                if let bodyFile = variant.bodyFile {
+                    let fixtureURL = FixturePathResolver.resolve(bodyFile: bodyFile, projectPath: project.projectPath)
+                    guard let fixtureURL, let data = try? Data(contentsOf: fixtureURL) else { continue }
+                    warnUndeclared(
+                        in: ResponseTemplate.references(in: data), file: bodyFile, field: "\(variantField).body_file")
+                } else if let body = variant.body,
+                    let resolved = try? InlineBody.resolve(body, encoding: variant.bodyEncoding)
+                {
+                    warnUndeclared(
+                        in: ResponseTemplate.references(in: resolved.data), file: fileName,
+                        field: "\(variantField).body")
                 }
             }
         }
