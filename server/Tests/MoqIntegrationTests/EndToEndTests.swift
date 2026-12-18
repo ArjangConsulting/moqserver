@@ -34,7 +34,7 @@ struct EndToEndTests {
         let projectPath = fixtureDirectory("sample-app.moqproj")
         let loader = ProjectLoader()
         let project = try loader.load(from: projectPath)
-        let endpoints = try ProjectToRuntimeConverter.convert(project)
+        let endpoints = try ProjectToRuntimeConverter.convertWithDefaults(project)
 
         let store = InMemoryMockStore()
         for endpoint in endpoints {
@@ -101,7 +101,7 @@ struct EndToEndTests {
         let projectPath = fixtureDirectory("sample-app.moqproj")
         let loader = ProjectLoader()
         let project = try loader.load(from: projectPath)
-        let endpoints = try ProjectToRuntimeConverter.convert(project)
+        let endpoints = try ProjectToRuntimeConverter.convertWithDefaults(project)
 
         let store = InMemoryMockStore()
         for endpoint in endpoints {
@@ -158,7 +158,7 @@ struct EndToEndTests {
 
         // Reload and serve
         let reloaded = try loader.load(from: tempDir)
-        let endpoints = try ProjectToRuntimeConverter.convert(reloaded)
+        let endpoints = try ProjectToRuntimeConverter.convertWithDefaults(reloaded)
 
         let store = InMemoryMockStore()
         for endpoint in endpoints {
@@ -180,5 +180,14 @@ struct EndToEndTests {
             #expect(res.status == .ok)
             #expect(res.body.string.contains("Test User"))
         }
+    }
+}
+
+extension ProjectToRuntimeConverter {
+    /// Converts with every variable at its project default.
+    static func convertWithDefaults(_ project: MoqProject) throws -> [Endpoint] {
+        let variables = try ProjectVariables.resolve(
+            declared: project.manifest.variables, overrides: VariableOverrides())
+        return try convert(project, variables: variables)
     }
 }

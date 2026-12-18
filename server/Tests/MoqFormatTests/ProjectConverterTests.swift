@@ -15,7 +15,7 @@ struct ProjectConverterTests {
         )!.path
         let project = try loader.load(from: path)
 
-        let endpoints = try ProjectToRuntimeConverter.convert(project)
+        let endpoints = try ProjectToRuntimeConverter.convertWithDefaults(project)
 
         #expect(endpoints.count == 3)
 
@@ -53,7 +53,8 @@ struct ProjectConverterTests {
                 auth: ProjectAuthConfig(type: .none, verify: false),
                 network: NetworkBehavior()
             ),
-            projectPath: "/tmp"
+            projectPath: "/tmp",
+            variables: try ProjectVariables.resolve(declared: nil, overrides: VariableOverrides())
         )
 
         #expect(runtime.defaultVariant?.name == "second")
@@ -94,7 +95,7 @@ struct ProjectConverterTests {
         )!.path
         let project = try loader.load(from: path)
 
-        let endpoints = try ProjectToRuntimeConverter.convert(project)
+        let endpoints = try ProjectToRuntimeConverter.convertWithDefaults(project)
         let listUsers = endpoints.first { $0.key.path == "/api/v1/users" }
         let success = listUsers?.variant(named: "success")
         #expect(success?.body != nil)
@@ -115,7 +116,7 @@ struct ProjectConverterTests {
         )!.path
         let project = try loader.load(from: path)
 
-        let endpoints = try ProjectToRuntimeConverter.convert(project)
+        let endpoints = try ProjectToRuntimeConverter.convertWithDefaults(project)
         let listUsers = endpoints.first { $0.key.path == "/api/v1/users" }
         let empty = listUsers?.variant(named: "empty")
         #expect(empty?.body != nil)
@@ -133,7 +134,9 @@ struct ProjectConverterTests {
         let result = try ProjectToRuntimeConverter.convertVariant(
             variant,
             defaults: defaults,
-            projectPath: "/tmp"
+            projectPath: "/tmp",
+            variables: try ProjectVariables.resolve(declared: nil, overrides: VariableOverrides()),
+            endpointID: "test"
         )
         // 100 + 50 = 150ms = 0.15s
         #expect(result.delay == 0.15)
@@ -159,11 +162,22 @@ struct ProjectConverterTests {
                 auth: ProjectAuthConfig(type: .none, verify: false),
                 network: NetworkBehavior()
             ),
-            projectPath: "/tmp"
+            projectPath: "/tmp",
+            variables: try ProjectVariables.resolve(declared: nil, overrides: VariableOverrides()),
+            endpointID: "test"
         )
 
         #expect(result.requestMatch?.query == ["type": "active"])
         #expect(result.requestMatch?.headers == ["X-Role": "admin"])
         #expect(result.requestMatch?.bodyContains == "currentUser")
+    }
+}
+
+extension ProjectToRuntimeConverter {
+    /// Converts with every variable at its project default.
+    static func convertWithDefaults(_ project: MoqProject) throws -> [Endpoint] {
+        let variables = try ProjectVariables.resolve(
+            declared: project.manifest.variables, overrides: VariableOverrides())
+        return try convert(project, variables: variables)
     }
 }

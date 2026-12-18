@@ -552,16 +552,4 @@ struct ProjectVariablesConversionTests {
         let endpoints = try ProjectToRuntimeConverter.convert(source, variables: variables)
         #expect(endpoints.first?.variants.first?.body == Data("http://10.0.2.2:8080".utf8))
     }
-
-    @Test("The variable-free convert serves references as written")
-    func legacyConvertUnchanged() throws {
-        let source = project(
-            variables: ["host": "h"],
-            variants: [
-                ProjectVariant(name: "ok", status: 200, headers: ["X-Host": "{{host}}"], body: .string("{{host}}"))
-            ])
-        let variant = try #require(try ProjectToRuntimeConverter.convert(source).first?.variants.first)
-        #expect(variant.body == Data("{{host}}".utf8))
-        #expect(variant.headers.first { $0.0 == "X-Host" }?.1 == "{{host}}")
-    }
 }

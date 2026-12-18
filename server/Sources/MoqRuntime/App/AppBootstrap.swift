@@ -103,7 +103,6 @@ public func buildMockServer(
         addons: addons,
         requireSession: requireSession,
         requestBodyCaptureLimit: requestBodyCaptureLimit,
-        fallbackAuthority: "\(hostname):\(port)",
         captureRequestHeaders: captureRequestHeaders,
         captureRequestQuery: captureRequestQuery,
         credentialNames: runtimeCredentialNames

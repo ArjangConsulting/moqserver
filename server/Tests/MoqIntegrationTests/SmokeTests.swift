@@ -36,7 +36,7 @@ struct SmokeTests {
         #expect(project.manifest.name == "Sample App API Mock")
         #expect(project.endpoints.count == 3)
 
-        let endpoints = try ProjectToRuntimeConverter.convert(project)
+        let endpoints = try ProjectToRuntimeConverter.convertWithDefaults(project)
         let store = InMemoryMockStore()
         for endpoint in endpoints {
             await store.register(endpoint)
@@ -89,7 +89,7 @@ struct SmokeTests {
         let projectPath = fixtureDirectory("sample-app.moqproj")
         let loader = ProjectLoader()
         let project = try loader.load(from: projectPath)
-        let endpoints = try ProjectToRuntimeConverter.convert(project)
+        let endpoints = try ProjectToRuntimeConverter.convertWithDefaults(project)
 
         let store = InMemoryMockStore()
         for endpoint in endpoints {

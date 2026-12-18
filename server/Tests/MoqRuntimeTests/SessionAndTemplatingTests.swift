@@ -52,58 +52,43 @@ struct RequireSessionTests {
     }
 }
 
-struct BaseURLTemplatingTests {
-    private func app(body: String, stream: ResponseStream? = nil) async throws -> Application {
+@Suite("Response bodies do not depend on the request's authority")
+struct RequestAuthorityTests {
+    @Test("Over a real socket a body is the same whatever Host and X-Forwarded-* say, streamed or not")
+    func bodyIgnoresAuthority() async throws {
+        let body = #"{"self":"http://api.example.test/profile","literal":"{{baseURL}}"}"#
         let store = InMemoryMockStore()
         await store.register(
             makeTestEndpoint(
-                method: .get, path: "/profile",
-                variants: [ResponseVariant(name: "default", body: Data(body.utf8), stream: stream)]))
-        return try await buildApp(store: store)
-    }
-
-    @Test("{{baseURL}} resolves to the scheme and host the client used")
-    func substitutesHost() async throws {
-        let app = try await app(body: #"{"avatar":"{{baseURL}}/img/a.png","next":"{{baseURL}}/p/2"}"#)
+                method: .get, path: "/profile", variants: [ResponseVariant(name: "default", body: Data(body.utf8))]))
+        await store.register(
+            makeTestEndpoint(
+                method: .get, path: "/stream",
+                variants: [
+                    ResponseVariant(
+                        name: "default", body: Data(body.utf8), stream: ResponseStream(chunkBytes: 7))
+                ]))
+        let app = try await buildApp(store: store)
         defer { await app.shutdownAfterTest() }
-        try await app.test(.get, "/profile", headers: ["Host": "10.0.2.2:8080"]) { res async in
-            #expect(
-                res.body.string == #"{"avatar":"http://10.0.2.2:8080/img/a.png","next":"http://10.0.2.2:8080/p/2"}"#)
-        }
-        try await app.test(
-            .get, "/profile",
-            headers: ["Host": "internal:8080", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "mocks.example.test"]
-        ) { res async in
-            #expect(res.body.string.hasPrefix(#"{"avatar":"https://mocks.example.test/img"#))
-        }
-    }
 
-    @Test("{{baseURL}} over a real socket uses the Host the client sent")
-    func substitutesHostOverSocket() async throws {
-        let app = try await app(body: #"{"self":"{{baseURL}}/profile"}"#)
-        defer { await app.shutdownAfterTest() }
+        let headerSets: [TestHeaders] = [
+            [:],
+            ["Host": "10.0.2.2:8080"],
+            ["X-Forwarded-Host": "mocks.example.test", "X-Forwarded-Proto": "https"],
+            ["Host": "internal:8080", "X-Forwarded-Host": "mocks.example.test:443", "X-Forwarded-Proto": "https"],
+        ]
+        // One running server for every request: each liveTest starts and stops its own.
         try await app.testing(.running) { client in
-            let port = try #require(client.port)
-            let response = try await client.get(URI(scheme: "http", host: "localhost", port: port, path: "/profile"))
-            let text = try await response.body.string(max: .unlimited) ?? ""
-            // Vapor 5.0.0-beta.4 builds its Request from the header fields alone, and the HTTP
-            // server has already moved `Host` out of them into the request authority, so the
-            // handler falls back to the address the connection reached. The in-memory test above
-            // cannot see this: it hands the fields over untouched. When Vapor exposes the
-            // authority this stops being an issue and the test says so.
-            withKnownIssue("Vapor 5 does not expose the Host header to handlers") {
-                #expect(text == #"{"self":"http://localhost:\#(port)/profile"}"#)
+            for path in ["/profile", "/stream"] {
+                for headers in headerSets {
+                    let response = try await client.send(
+                        ClientRequest(method: .get, url: URI(path: path), headers: headers.fields, body: .empty))
+                    var responseBody = response.body
+                    let data = try await responseBody.collect() ?? Data()
+                    #expect(response.status == .ok)
+                    #expect(String(decoding: data, as: UTF8.self) == body)
+                }
             }
-            #expect(text == #"{"self":"http://127.0.0.1:\#(port)/profile"}"#)
         }
-    }
-
-    @Test("Bodies without the token are returned byte for byte")
-    func untouchedWithoutToken() {
-        let data = Data([0xFF, 0x00, 0x7B, 0x7B])
-        #expect(MockHandler.substituteBaseURL(in: data, baseURL: "http://x") == data)
-        #expect(
-            MockHandler.substituteBaseURL(in: Data("{{baseURL}}{{baseURL}}".utf8), baseURL: "h")
-                == Data("hh".utf8))
     }
 }

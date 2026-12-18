@@ -7,11 +7,6 @@ private let logger = Logger(label: "moqserver.format.ProjectToRuntimeConverter")
 /// Converts .moqproj domain models to runtime Endpoint models for serving.
 public enum ProjectToRuntimeConverter {
 
-    /// Convert an entire MoqProject to runtime endpoints, serving bodies and headers as written.
-    public static func convert(_ project: MoqProject) throws -> [Endpoint] {
-        try convertProject(project, variables: nil)
-    }
-
     /// Convert an entire MoqProject to runtime endpoints, rendering variable references.
     ///
     /// Every response header value is rendered as is. A body is rendered unless the variant's
@@ -22,12 +17,9 @@ public enum ProjectToRuntimeConverter {
     /// written. A header value that holds CR, LF or NUL once rendered throws
     /// ``ProjectConversionError/invalidRenderedHeader(endpointID:variant:header:)``.
     public static func convert(_ project: MoqProject, variables: ResolvedVariables) throws -> [Endpoint] {
-        logger.info("Rendering with variables: \(variables.names.joined(separator: ", "))")
-        return try convertProject(project, variables: variables)
-    }
-
-    private static func convertProject(_ project: MoqProject, variables: ResolvedVariables?) throws -> [Endpoint] {
-        logger.info("Converting project '\(project.manifest.name)' to runtime endpoints")
+        logger.info(
+            "Converting project '\(project.manifest.name)' to runtime endpoints",
+            metadata: ["variables": "\(variables.names.joined(separator: ", "))"])
         let endpoints = try project.endpoints.map { doc in
             try convertEndpoint(
                 doc,
@@ -41,14 +33,14 @@ public enum ProjectToRuntimeConverter {
         return endpoints
     }
 
-    /// Convert a single EndpointDocument to a runtime Endpoint. With `variables`, references in
-    /// headers and textual bodies are rendered as ``convert(_:variables:)`` describes.
+    /// Convert a single EndpointDocument to a runtime Endpoint, rendering variable references as
+    /// ``convert(_:variables:)`` describes.
     public static func convertEndpoint(
         _ doc: EndpointDocument,
         defaults: ProjectDefaults,
         globalRules: GlobalRules? = nil,
         projectPath: String,
-        variables: ResolvedVariables? = nil
+        variables: ResolvedVariables
     ) throws -> Endpoint {
         logger.debug("Converting endpoint \(doc.method) \(doc.path)")
         let method = HTTPMethodValue(rawValue: doc.method)
@@ -129,8 +121,8 @@ public enum ProjectToRuntimeConverter {
         _ variant: ProjectVariant,
         defaults: ProjectDefaults,
         projectPath: String,
-        variables: ResolvedVariables? = nil,
-        endpointID: String = ""
+        variables: ResolvedVariables,
+        endpointID: String
     ) throws -> ResponseVariant {
         guard (100...599).contains(variant.status) else {
             throw ProjectConversionError.invalidStatus(variant.status)
@@ -138,7 +130,7 @@ public enum ProjectToRuntimeConverter {
         let statusCode = HTTPStatusCode(code: UInt(variant.status))
 
         let headers = responseHeaders(variant, variables: variables)
-        if variables != nil, let invalid = headers.first(where: { isInvalidHeaderValue($0.1) }) {
+        if let invalid = headers.first(where: { isInvalidHeaderValue($0.1) }) {
             throw ProjectConversionError.invalidRenderedHeader(
                 endpointID: endpointID, variant: variant.name, header: invalid.0)
         }
@@ -158,7 +150,7 @@ public enum ProjectToRuntimeConverter {
             body = nil
         }
         let contentType = servedContentType(headers)
-        if let variables, let unrendered = body, rendersBody(contentType: contentType) {
+        if let unrendered = body, rendersBody(contentType: contentType) {
             body = ResponseTemplate.render(
                 unrendered, with: variables, escaping: ResponseTemplate.Escaping(contentType: contentType))
         }

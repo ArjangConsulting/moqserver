@@ -19,8 +19,6 @@ public struct MockHandler: Sendable {
     let requireSession: Bool
     /// Maximum request-body bytes recorded in history; `0` records none.
     let requestBodyCaptureLimit: Int
-    /// `host:port` the server binds, used for `{{baseURL}}` when a request names no host.
-    let fallbackAuthority: String
     /// When true, history records request headers, with credential values redacted.
     let captureRequestHeaders: Bool
     /// When true, history records query parameters, with credential values redacted.
@@ -36,7 +34,6 @@ public struct MockHandler: Sendable {
         addons: ActiveAddons = .none,
         requireSession: Bool = false,
         requestBodyCaptureLimit: Int = 0,
-        fallbackAuthority: String = "127.0.0.1:8080",
         captureRequestHeaders: Bool = false,
         captureRequestQuery: Bool = false,
         credentialNames: RuntimeCredentialNames = RuntimeCredentialNames()
@@ -48,7 +45,6 @@ public struct MockHandler: Sendable {
         self.addons = addons
         self.requireSession = requireSession
         self.requestBodyCaptureLimit = max(0, requestBodyCaptureLimit)
-        self.fallbackAuthority = fallbackAuthority
         self.captureRequestHeaders = captureRequestHeaders
         self.captureRequestQuery = captureRequestQuery
         self.credentialNames = credentialNames
@@ -182,7 +178,6 @@ public struct MockHandler: Sendable {
             handler = MockHandler(
                 store: session, config: config, authValidator: authValidator, requestValidator: requestValidator,
                 addons: addons, requireSession: requireSession, requestBodyCaptureLimit: requestBodyCaptureLimit,
-                fallbackAuthority: fallbackAuthority,
                 captureRequestHeaders: captureRequestHeaders, captureRequestQuery: captureRequestQuery,
                 credentialNames: credentialNames)
         }
@@ -388,16 +383,10 @@ public struct MockHandler: Sendable {
             headers.add(name: name, value: value)
         }
 
-        let responseData =
-            variant.containsBaseURLToken
-            ? variant.body.map {
-                Self.substituteBaseURL(
-                    in: $0, baseURL: Self.baseURL(for: req, fallbackAuthority: fallbackAuthority))
-            } : variant.body
         let body: Response.Body
         if let stream = variant.stream {
             try stream.validate()
-            let data = responseData ?? Data()
+            let data = variant.body ?? Data()
             // Length unknown up front: the response is chunked, and a simulated disconnect throws
             // out of the stream so the connection closes without a terminating chunk.
             body = .init(stream: { writer in
@@ -405,7 +394,7 @@ public struct MockHandler: Sendable {
                     try await writer.write(chunk)
                 }
             })
-        } else if let data = responseData {
+        } else if let data = variant.body {
             body = .init(data: data)
         } else {
             body = .empty
@@ -664,49 +653,6 @@ public struct MockHandler: Sendable {
         return CapturedBody.capture(
             buffer, limit: requestBodyCaptureLimit, contentType: req.headers.first(name: .contentType),
             credentialNames: credentialNames.current)
-    }
-
-    // MARK: - Response templating
-
-    private static let baseURLToken = ResponseVariant.baseURLToken
-
-    /// The URL the client used to reach this server — scheme and host as the client sees them,
-    /// so an Android emulator calling `10.0.2.2:8080` gets `http://10.0.2.2:8080` back. Honors
-    /// `X-Forwarded-Proto`/`X-Forwarded-Host` for servers behind a proxy.
-    ///
-    /// Vapor 5.0.0-beta.4 does not hand the request authority to handlers, so on a real socket
-    /// `Host` is absent and the address the connection reached stands in for it. That is right
-    /// for a simulator or a device on the same network, and wrong where the client's address
-    /// for the server is translated on the way, as with a Docker port mapping or the emulator's
-    /// `10.0.2.2`; such a client has to send `X-Forwarded-Host` until Vapor exposes the authority.
-    static func baseURL(for req: Request, fallbackAuthority: String) -> String {
-        let scheme = req.headers.first(name: .xForwardedProto) ?? "http"
-        let host =
-            req.headers.first(name: .xForwardedHost) ?? req.headers.first(name: "Host")
-            ?? localAuthority(of: req) ?? fallbackAuthority
-        return "\(scheme)://\(host)"
-    }
-
-    /// The address the client's connection reached, as `host:port`.
-    private static func localAuthority(of req: Request) -> String? {
-        guard let address = req.localAddress, let host = address.host, let port = address.port else { return nil }
-        return address.kind == .ipv6 ? "[\(host)]:\(port)" : "\(host):\(port)"
-    }
-
-    /// Replaces every `{{baseURL}}` in a response body. Bodies without the token are returned
-    /// unchanged, byte for byte.
-    static func substituteBaseURL(in data: Data, baseURL: String) -> Data {
-        guard data.range(of: baseURLToken) != nil else { return data }
-        let replacement = Data(baseURL.utf8)
-        var result = Data()
-        var searchStart = data.startIndex
-        while let range = data.range(of: baseURLToken, in: searchStart..<data.endIndex) {
-            result.append(data[searchStart..<range.lowerBound])
-            result.append(replacement)
-            searchStart = range.upperBound
-        }
-        result.append(data[searchStart..<data.endIndex])
-        return result
     }
 
     // MARK: - Add-ons
