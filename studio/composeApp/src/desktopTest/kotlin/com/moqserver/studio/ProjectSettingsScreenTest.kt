@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import com.moqserver.studio.projectformat.AuthType
 import com.moqserver.studio.projectformat.EndpointDocument
 import com.moqserver.studio.projectformat.GlobalRules
@@ -103,6 +105,54 @@ class ProjectSettingsScreenTest {
 		compose.onNodeWithText("Another scenario already has this name").assertExists()
 		compose.runOnIdle { assertEquals(listOf("logged-out", "scenario-1"), manifest.scenarios?.keys?.toList()) }
 		captureEvidence("project-settings-scenarios")
+	}
+
+	@Test
+	fun `variables are added, edited, sorted by name, guarded against bad names and deleted`() {
+		show()
+		compose.onNodeWithText("Add variable").performScrollTo().performClick()
+		compose.runOnIdle { assertEquals(mapOf("variable_1" to ""), manifest.variables) }
+		field("Variable name").performScrollTo().replaceTextVerified("host")
+		field("Default value").performScrollTo().replaceTextVerified("api.example.test")
+		compose.onNodeWithText("Add variable").performScrollTo().performClick()
+		val names = { compose.onAllNodes(hasSetTextAction() and hasText("Variable name")) }
+		names()[1].performScrollTo().replaceTextVerified("zone")
+		compose.runOnIdle { assertEquals(listOf("host", "zone"), manifest.variables?.keys?.toList()) }
+
+		// Rows are re-sorted as a name changes, so these edits check the result by position afterwards.
+		names()[1].performScrollTo().performTextReplacement("ExampleApp")
+		compose.runOnIdle { assertEquals(listOf("ExampleApp", "host"), manifest.variables?.keys?.toList()) }
+		names()[0].assertTextContains("ExampleApp")
+		names()[1].assertTextContains("host")
+
+		names()[1].performScrollTo().performTextReplacement("ExampleApp")
+		compose.onNodeWithText("Another variable already has this name").assertExists()
+		compose.runOnIdle { assertEquals(mapOf("ExampleApp" to ""), manifest.variables) }
+
+		names()[1].performScrollTo().performTextReplacement("1bad")
+		names()[0].assertTextContains("1bad")
+		compose.onNodeWithText("Use letters, digits and underscores, and do not start with a digit").assertExists()
+		names()[0].performScrollTo().performTextReplacement("")
+		compose.onNodeWithText("Variable name is required").assertExists()
+		compose.runOnIdle { assertEquals(mapOf("ExampleApp" to ""), manifest.variables) }
+		captureEvidence("project-settings-variables")
+
+		names()[0].performScrollTo().performTextReplacement("alpha")
+		names()[1].assertTextContains("alpha")
+		compose.runOnIdle { assertEquals(mapOf("ExampleApp" to "", "alpha" to "api.example.test"), manifest.variables) }
+
+		compose.onAllNodesWithText("Delete variable")[0].performScrollTo().performClick()
+		compose.onAllNodesWithText("Delete variable")[0].performScrollTo().performClick()
+		compose.runOnIdle { assertEquals(null, manifest.variables) }
+		compose.onNodeWithText("No variables.").assertExists()
+	}
+
+	@Test
+	fun `variables already in the project are listed in name order`() {
+		manifest = manifest.copy(variables = mapOf("zone" to "z", "alpha" to "a"))
+		show()
+		compose.onAllNodes(hasSetTextAction() and hasText("Variable name"))[0].assertTextContains("alpha")
+		compose.onAllNodes(hasSetTextAction() and hasText("Default value"))[1].assertTextContains("z")
 	}
 
 	@Test

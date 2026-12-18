@@ -58,3 +58,14 @@ internal fun parseAddonsJsonText(text: String): Result<Map<String, YamlValue>> {
 }
 
 internal const val ADDONS_MUST_BE_OBJECT = "Must be a JSON object of add-on id to its config, e.g. {\"jwt-claims\": {}}"
+
+private val variableNamePattern = Regex("[A-Za-z_][A-Za-z0-9_]*")
+
+/** Whether [name] is a legal project variable name (`^[A-Za-z_][A-Za-z0-9_]*$`, case-sensitive). */
+internal fun isValidVariableName(name: String): Boolean = variableNamePattern.matches(name)
+
+internal enum class VariableNameProblem { BLANK, INVALID, DUPLICATE }
+
+/** The manifest with [variables], writing no `variables:` key when there are none. */
+internal fun ProjectManifest.withVariables(variables: Map<String, String>): ProjectManifest =
+	copy(variables = variables.ifEmpty { null })
