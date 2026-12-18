@@ -30,8 +30,11 @@ jobs:
         run: gradle :app:assembleDebug
 
   ios:
-    runs-on: macos-latest
+    # Xcode 27.3 ships Swift 6.4.4, the version every Swift package and sample here uses.
+    runs-on: xcode-27
     timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Build iOS simulator sample
