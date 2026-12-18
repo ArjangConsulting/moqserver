@@ -58,7 +58,9 @@ Canonical note: This is the single source of truth for AI agent guidance for **S
 - Do not add new `@Suppress` or `@file:Suppress` annotations just to satisfy Detekt, compile checks, pre-commit hooks, or commit-time verification. Refactor the code to satisfy the rule; if a suppression is truly unavoidable, stop and justify it explicitly instead of slipping it in during a fix.
 
 ## Format service and runtime diagnostics
-- `FormatClient` verifies protocol version/capabilities for each subprocess generation.
+- `FormatClient` verifies protocol version/capabilities for each subprocess generation. It requires `project-revision`, `session-recovery` and `project-variables`; a `moq-format` without them is refused with `E_FORMAT_INCOMPATIBLE`.
+- Project settings edit `variables:` in `VariablesSection` (rows sorted by name, inline name problems; an invalid, blank or duplicate name stays out of the manifest until fixed). Studio only edits defaults; serve-time `--variable`/`MOQ_VAR_` overrides are never written to a project.
+- Studio bundles `moq-format` from the server package, so its macOS minimum is 27.0 (`minimumSystemVersion` in `composeApp/build.gradle.kts`).
 - `ProjectRepository` serializes IO workflows and retains the loaded disk revision across restarts.
 - Do not silently adopt a new disk baseline when recovering an unknown session.
 - Runtime Inspector is available under Tools; workflow state is `StudioState.runtime`, with HTTP IO in desktop adapters.

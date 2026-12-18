@@ -49,6 +49,7 @@ Do not duplicate those product guides in new files unless the repo structure cha
 - Shared clean: `make clean`
 - Server build: `make build`
 - Server test: `make test`
+- Server lint (swift-format, strict): `make lint-server`; format: `make format-server`
 - Server smoke tests: `make smoke`
 - Server end-to-end tests: `make e2e`
 - Server run sample project: `make run`
@@ -71,6 +72,8 @@ Do not duplicate those product guides in new files unless the repo structure cha
 - Single test case: `cd server && swift test --filter "testAdminAPI"`
 - Run server: `cd server && swift run moqserver serve --project Tests/MoqFormatTests/Fixtures/sample-app.moqproj --port 8080`
 - Validate project bundle: `cd server && swift run moqserver validate --project path/to/project.moqproj`
+- Override a project variable for one run: `--variable name=value` (repeatable) or `MOQ_VAR_<name>` on `serve` and `validate`; the argument wins over the environment, which wins over the default in `project.yml`
+- The server package needs Swift 6.4.4 and, on a Mac, macOS 27 (Vapor 5.0.0-beta.7); Linux and Docker are the main deployment path
 
 ## Server Test Targets
 - `MoqCoreTests`
@@ -80,7 +83,7 @@ Do not duplicate those product guides in new files unless the repo structure cha
 - `MoqRuntimeTests`
 - `MoqAddonsTests`
 - `MoqIntegrationTests`
-- `MoqCLITests`
+- `MoqCLITests` (including the `--variable` and `MOQ_VAR_` override tests)
 - `MoqAuthorCLITests`
 - `MoqMCPTests`
 - `server/MoqTestSupport` is a separate package whose manifest is the repo-root `Package.swift`, so apps can depend on it by repository URL: `swift test` from the repo root
