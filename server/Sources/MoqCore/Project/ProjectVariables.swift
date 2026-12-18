@@ -61,7 +61,7 @@ public enum ProjectVariables {
 public enum VariableSource: Sendable, Hashable, CustomStringConvertible {
     /// The default under `variables:` in `project.yml`.
     case projectDefault
-    /// An environment variable, `MOQ_VAR_<name>` unless another prefix was given.
+    /// An environment variable, `MOQ_VAR_<name>`.
     case environment(variable: String)
     /// A `name=value` argument.
     case argument
@@ -99,13 +99,10 @@ public struct VariableOverrides: Sendable, Equatable {
     ///     may contain `=`. A missing `=`, an empty or invalid name, a name given twice and a
     ///     value with a control character throw.
     ///   - environment: the process environment, or any dictionary standing in for it. Only keys
-    ///     that start with `environmentPrefix` are read; the rest of the key is the name.
-    ///   - environmentPrefix: `MOQ_VAR_` unless a caller needs another.
-    public init(
-        arguments: [String] = [],
-        environment: [String: String] = [:],
-        environmentPrefix: String = ProjectVariables.environmentPrefix
-    ) throws {
+    ///     that start with ``ProjectVariables/environmentPrefix`` are read; the rest of the key is
+    ///     the name.
+    public init(arguments: [String] = [], environment: [String: String] = [:]) throws {
+        let environmentPrefix = ProjectVariables.environmentPrefix
         var parsedArguments: [String: String] = [:]
         for (index, argument) in arguments.enumerated() {
             guard let separator = argument.firstIndex(of: "=") else {

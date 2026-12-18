@@ -121,4 +121,5 @@ public enum DiagnosticCode: String, Sendable, Equatable {
     case invalidVariableName = "E_INVALID_VARIABLE_NAME"
     case invalidVariableValue = "E_INVALID_VARIABLE_VALUE"
     case undeclaredVariable = "W_UNDECLARED_VARIABLE"
+    case invalidHeaderValue = "E_INVALID_HEADER_VALUE"
 }

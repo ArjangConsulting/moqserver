@@ -14,11 +14,13 @@ public enum ProjectToRuntimeConverter {
 
     /// Convert an entire MoqProject to runtime endpoints, rendering variable references.
     ///
-    /// Every response header value is rendered as is. A body is rendered when it is served with a
-    /// textual `Content-Type` (see ``MediaType/isTextual(_:)``) and is not an inline
-    /// `body_encoding: base64` body; under a JSON type each value is inserted JSON-string-escaped.
-    /// A reference to an undeclared name is served as written. A rendered header value that holds
-    /// CR, LF or NUL throws ``ProjectConversionError/invalidRenderedHeader(endpointID:variant:header:)``.
+    /// Every response header value is rendered as is. A body is rendered unless the variant's
+    /// `Content-Type` names a type that is not text (see ``MediaType/isTextual(_:)``); a variant
+    /// without one is rendered too. Under a JSON type (``MediaType/isJSON(_:)``) each value is
+    /// inserted JSON-string-escaped, otherwise as is. `body_encoding` plays no part: it only says
+    /// how the bytes are written in the document. A reference to an undeclared name is served as
+    /// written. A header value that holds CR, LF or NUL once rendered throws
+    /// ``ProjectConversionError/invalidRenderedHeader(endpointID:variant:header:)``.
     public static func convert(_ project: MoqProject, variables: ResolvedVariables) throws -> [Endpoint] {
         logger.info("Rendering with variables: \(variables.names.joined(separator: ", "))")
         return try convertProject(project, variables: variables)
@@ -135,7 +137,11 @@ public enum ProjectToRuntimeConverter {
         }
         let statusCode = HTTPStatusCode(code: UInt(variant.status))
 
-        let headers = try responseHeaders(variant, variables: variables, endpointID: endpointID)
+        let headers = responseHeaders(variant, variables: variables)
+        if variables != nil, let invalid = headers.first(where: { isInvalidHeaderValue($0.1) }) {
+            throw ProjectConversionError.invalidRenderedHeader(
+                endpointID: endpointID, variant: variant.name, header: invalid.0)
+        }
 
         // Resolve body
         var body: Data?
@@ -152,7 +158,7 @@ public enum ProjectToRuntimeConverter {
             body = nil
         }
         let contentType = servedContentType(headers)
-        if let variables, let unrendered = body, rendersBody(variant, contentType: contentType) {
+        if let variables, let unrendered = body, rendersBody(contentType: contentType) {
             body = ResponseTemplate.render(
                 unrendered, with: variables, escaping: ResponseTemplate.Escaping(contentType: contentType))
         }
@@ -183,20 +189,10 @@ public enum ProjectToRuntimeConverter {
 
     /// The variant's response headers sorted by name, or `Content-Type: application/json` when
     /// it declares none. With `variables`, every value is rendered without escaping.
-    static func responseHeaders(
-        _ variant: ProjectVariant, variables: ResolvedVariables?, endpointID: String
-    ) throws -> [(String, String)] {
+    static func responseHeaders(_ variant: ProjectVariant, variables: ResolvedVariables?) -> [(String, String)] {
         var headers: [(String, String)] = []
         for (name, value) in (variant.headers ?? [:]).sorted(by: { $0.key < $1.key }) {
-            guard let variables else {
-                headers.append((name, value))
-                continue
-            }
-            let rendered = ResponseTemplate.render(value, with: variables, escaping: .none)
-            if rendered.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" || $0 == "\0" }) {
-                throw ProjectConversionError.invalidRenderedHeader(
-                    endpointID: endpointID, variant: variant.name, header: name)
-            }
+            let rendered = variables.map { ResponseTemplate.render(value, with: $0, escaping: .none) } ?? value
             headers.append((name, rendered))
         }
         if headers.isEmpty {
@@ -210,11 +206,16 @@ public enum ProjectToRuntimeConverter {
         headers.first { $0.0.caseInsensitiveCompare("Content-Type") == .orderedSame }?.1
     }
 
-    /// Whether variable references in the variant's body are rendered: not for an inline base64
-    /// body, and only when the body is served as text.
-    static func rendersBody(_ variant: ProjectVariant, contentType: String?) -> Bool {
-        if variant.bodyFile == nil, variant.bodyEncoding == .base64 { return false }
+    /// Whether variable references in a body served with `contentType` are rendered: yes without
+    /// a `Content-Type`, otherwise only for a textual type.
+    static func rendersBody(contentType: String?) -> Bool {
+        guard MediaType.essence(of: contentType) != nil else { return true }
         return MediaType.isTextual(contentType)
+    }
+
+    /// Whether a header value holds CR, LF or NUL, which no response header may.
+    static func isInvalidHeaderValue(_ value: String) -> Bool {
+        value.unicodeScalars.contains { $0 == "\r" || $0 == "\n" || $0 == "\0" }
     }
 
     private static func mergeRules(_ globalRules: [RuleMatcher]?, _ endpointRules: [RuleMatcher]?) -> [RuleMatcher] {
@@ -238,11 +239,27 @@ public enum ProjectToRuntimeConverter {
     }
 }
 
-public enum ProjectConversionError: Error, Equatable {
+public enum ProjectConversionError: Error, Equatable, CustomStringConvertible {
     case delayOverflow
     case fixtureOutsideProject(String)
     case invalidDelay
     case invalidStatus(Int)
     /// A header value holds CR, LF or NUL once its variable references are rendered.
     case invalidRenderedHeader(endpointID: String, variant: String, header: String)
+
+    public var description: String {
+        switch self {
+        case .delayOverflow:
+            return "Combined default and variant delay_ms exceeds the supported integer range."
+        case .fixtureOutsideProject(let bodyFile):
+            return "body_file \"\(bodyFile)\" must resolve to a file inside the project's fixtures directory."
+        case .invalidDelay:
+            return "delay_ms must be non-negative."
+        case .invalidStatus(let status):
+            return "Variant status \(status) must be between 100 and 599."
+        case .invalidRenderedHeader(let endpointID, let variant, let header):
+            return "Header \(header) of variant \"\(variant)\" on endpoint \"\(endpointID)\" holds CR, LF or NUL "
+                + "once its variables are rendered."
+        }
+    }
 }

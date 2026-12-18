@@ -120,6 +120,9 @@ struct ResponseTemplateTests {
     func escapingFromContentType() {
         #expect(ResponseTemplate.Escaping(contentType: "application/json") == .jsonString)
         #expect(ResponseTemplate.Escaping(contentType: "application/problem+json; charset=utf-8") == .jsonString)
+        #expect(ResponseTemplate.Escaping(contentType: "application/x-ndjson") == .jsonString)
+        #expect(ResponseTemplate.Escaping(contentType: "application/jsonl") == .jsonString)
+        #expect(ResponseTemplate.Escaping(contentType: "application/yaml") == .none)
         #expect(ResponseTemplate.Escaping(contentType: "text/plain") == .none)
         #expect(ResponseTemplate.Escaping(contentType: nil) == .none)
     }
@@ -127,23 +130,27 @@ struct ResponseTemplateTests {
 
 @Suite("MediaType classifies Content-Type values")
 struct MediaTypeTests {
-    @Test("JSON is application/json and any +json type, ignoring case and parameters")
+    @Test("JSON is application/json, any +json type and line-delimited JSON, ignoring case and parameters")
     func json() {
         #expect(MediaType.isJSON("application/json"))
         #expect(MediaType.isJSON("Application/JSON; charset=utf-8"))
         #expect(MediaType.isJSON("application/vnd.api+json"))
+        #expect(MediaType.isJSON("application/x-ndjson"))
+        #expect(MediaType.isJSON("application/jsonl"))
         #expect(!MediaType.isJSON("text/plain"))
-        #expect(!MediaType.isJSON("application/jsonl"))
+        #expect(!MediaType.isJSON("application/yaml"))
         #expect(!MediaType.isJSON(nil))
         #expect(!MediaType.isJSON(""))
     }
 
-    @Test("Textual types are text, JSON, XML, JavaScript, GraphQL and form-urlencoded")
+    @Test("Textual types are text, JSON, XML, YAML, JavaScript, GraphQL, form-urlencoded and M3U8")
     func textual() {
         for type in [
             "text/plain", "text/html; charset=utf-8", "text/event-stream", "application/json",
-            "application/hal+json", "application/xml", "application/atom+xml", "application/javascript",
-            "application/graphql", "application/x-www-form-urlencoded",
+            "application/hal+json", "application/x-ndjson", "application/jsonl", "application/xml",
+            "application/atom+xml", "application/yaml", "application/x-yaml", "application/openapi+yaml",
+            "application/javascript", "application/graphql", "application/x-www-form-urlencoded",
+            "application/vnd.apple.mpegurl", "audio/mpegurl",
         ] {
             #expect(MediaType.isTextual(type), "\(type)")
         }

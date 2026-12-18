@@ -211,6 +211,20 @@ public struct ProjectValidator: ProjectValidating {
                         ))
                 }
 
+                for (header, value) in (variant.headers ?? [:]).sorted(by: { $0.key < $1.key })
+                where ProjectToRuntimeConverter.isInvalidHeaderValue(value) {
+                    diagnostics.append(
+                        .init(
+                            severity: .error,
+                            message: "Header \(header) must not contain CR, LF or NUL.",
+                            file: fileName,
+                            field: "\(variantField).headers.\(header)",
+                            code: .invalidHeaderValue,
+                            endpointID: endpoint.id,
+                            variantName: variant.name
+                        ))
+                }
+
                 if let stream = variant.stream {
                     do { try stream.validate() } catch {
                         diagnostics.append(
@@ -771,14 +785,15 @@ public struct ProjectValidator: ProjectValidating {
             let fileName = "endpoints/\(endpoint.id).yml"
             for (index, variant) in endpoint.variants.enumerated() {
                 let variantField = "variants[\(index)]"
-                func warnUndeclared(in names: [String], file: String, field: String) {
+                func warnUndeclared(in names: [String], location: String? = nil, file: String, field: String) {
                     for name in names where declared[name] == nil {
+                        let place = location.map { " \($0)" } ?? ""
                         diagnostics.append(
                             .init(
                                 severity: .warning,
                                 message:
-                                    "{{\(name)}} refers to a variable that is not declared under variables: in "
-                                    + "project.yml, so it is served as written.",
+                                    "{{\(name)}}\(place) refers to a variable that is not declared under variables: "
+                                    + "in project.yml, so it is served as written.",
                                 file: file, field: field, code: .undeclaredVariable, endpointID: endpoint.id,
                                 variantName: variant.name))
                     }
@@ -790,15 +805,15 @@ public struct ProjectValidator: ProjectValidating {
                         field: "\(variantField).headers.\(header)")
                 }
 
-                let headers = try? ProjectToRuntimeConverter.responseHeaders(
-                    variant, variables: defaults, endpointID: endpoint.id)
-                let contentType = headers.flatMap(ProjectToRuntimeConverter.servedContentType)
-                guard ProjectToRuntimeConverter.rendersBody(variant, contentType: contentType) else { continue }
+                let headers = ProjectToRuntimeConverter.responseHeaders(variant, variables: defaults)
+                let contentType = ProjectToRuntimeConverter.servedContentType(headers)
+                guard ProjectToRuntimeConverter.rendersBody(contentType: contentType) else { continue }
                 if let bodyFile = variant.bodyFile {
                     let fixtureURL = FixturePathResolver.resolve(bodyFile: bodyFile, projectPath: project.projectPath)
                     guard let fixtureURL, let data = try? Data(contentsOf: fixtureURL) else { continue }
                     warnUndeclared(
-                        in: ResponseTemplate.references(in: data), file: bodyFile, field: "\(variantField).body_file")
+                        in: ResponseTemplate.references(in: data), location: "in \(bodyFile)", file: fileName,
+                        field: "\(variantField).body_file")
                 } else if let body = variant.body,
                     let resolved = try? InlineBody.resolve(body, encoding: variant.bodyEncoding)
                 {

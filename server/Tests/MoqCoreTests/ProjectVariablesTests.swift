@@ -122,9 +122,6 @@ struct ProjectVariablesTests {
             name: "host", value: "h", source: .environment(variable: "MOQ_VAR_host"))
         #expect(overrides.effective == [expected])
 
-        let custom = try VariableOverrides(environment: ["APP_host": "h", "MOQ_VAR_x": "y"], environmentPrefix: "APP_")
-        #expect(custom.effective.map(\.name) == ["host"])
-
         #expect(throws: VariableError.emptyName(source: .environment(variable: "MOQ_VAR_"))) {
             try VariableOverrides(environment: ["MOQ_VAR_": "x"])
         }
