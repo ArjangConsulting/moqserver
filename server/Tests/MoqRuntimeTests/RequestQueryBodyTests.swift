@@ -598,7 +598,7 @@ struct RequestQueryBodyTests {
         try await send(app, #"{"s":"\#(String(repeating: "a", count: 40))!"}"#)
         let started = ContinuousClock.now
         let answer = try await ask(
-            app, #"{"endpoint":"POST /v1/events","body":[{"path":"$.s","matchesRegex":"^(a+)+$"}]}"#)
+            app, #"{"endpoint":"POST /v1/events","body":[{"path":"$.s","matchesRegex":"^(a|aa)+$"}]}"#)
         #expect(ContinuousClock.now - started < .seconds(BodyConditionEvaluator.regexTimeLimit * 3))
 
         #if os(Linux)
@@ -618,9 +618,21 @@ struct RequestQueryBodyTests {
             #expect(answer.status == .badRequest)
             #expect(
                 answer.error
-                    == "body[0].matchesRegex '^(a+)+$' took longer than the server allows on the recorded bodies; use a simpler pattern"
+                    == "body[0].matchesRegex '^(a|aa)+$' took longer than the server allows on the recorded bodies; use a simpler pattern"
             )
         }
+        try await app.asyncShutdown()
+    }
+
+    @Test("A pattern that repeats an ambiguous group is refused before any body is searched")
+    func ambiguousRepetitionRefused() async throws {
+        let (app, _) = try await makeApp()
+        #expect(
+            try await refusal(app, #"{"endpoint":"POST /v1/events","body":[{"path":"$.s","matchesRegex":"^(a+)+$"}]}"#)
+                == "body[0].matchesRegex '^(a+)+$': (a+)+ repeats a group that can match the same text in many ways, "
+                + "so the search can take exponential time; give each pass a part the rest of it cannot match, such as "
+                + "a separator, or make the inner quantifier possessive (a++)"
+        )
         try await app.asyncShutdown()
     }
 

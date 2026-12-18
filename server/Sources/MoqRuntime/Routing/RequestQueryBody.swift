@@ -251,6 +251,13 @@ public struct BodyPredicate: Codable, Sendable, Equatable {
                 throw RequestQueryError.invalidBodyRegex(
                     index: index, pattern: matchesRegex, detail: error.localizedDescription)
             }
+            if let group = RegexBacktrackingCheck.ambiguousRepeatedGroup(in: matchesRegex) {
+                throw RequestQueryError.invalidBodyRegex(
+                    index: index, pattern: matchesRegex,
+                    detail: "\(group) repeats a group that can match the same text in many ways, so the search can "
+                        + "take exponential time; give each pass a part the rest of it cannot match, such as a separator, "
+                        + "or make the inner quantifier possessive (a++)")
+            }
         }
         if readsSecretValue,
             let name = compiled.lastSegmentMemberNames.first(where: credentialNames.isCredentialBodyField)

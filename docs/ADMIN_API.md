@@ -649,6 +649,14 @@ Limits: at most 16 conditions per query, paths and patterns up to 1024 character
 more work or recursion than the server allows on the recorded bodies, or regular expressions that
 take more than a second in total, make the query a `400`.
 
+A pattern that repeats a group whose passes can split the same text in many ways, such as `(a+)+`,
+`(\w+\s?)*` or `(\w\w*)+`, is refused with `400` before any body is searched, since its search can
+take exponential time. Give each pass a part the rest of it cannot match, as in `(\.[a-z]+)*`,
+`(\d+,)*` or `(\s+\w+)*`, or make the inner quantifier possessive (`\w++`). The check does not catch
+every slow pattern, for example overlapping alternatives such as `(a|aa)+`. On macOS the time limit
+stops those; on Linux, Foundation's regex engine gives up on a search that backtracks too long and
+reports no match, so such a condition can fail without an error there.
+
 #### Comparing matched requests
 
 `distinct` and `increasing` compare the matched rows with each other, after every other filter and
