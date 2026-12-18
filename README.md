@@ -65,16 +65,18 @@ Fixtures remain unchanged on disk.
 
 | Product | Supported hosts | Install |
 |---------|-----------------|---------|
-| Server binary | Linux x86_64, macOS arm64 | Download the matching release archive, verify its `.sha256`, extract, and place `moqserver` on `PATH` |
+| Server binary | Linux x86_64, macOS 15+ arm64 | Download the matching release archive, verify its `.sha256`, extract, and place `moqserver` on `PATH` |
 | Server container | Any Docker/OCI host supported by the image | `docker pull ghcr.io/arjangconsulting/moqserver/server:<version>` |
-| Authoring CLI (`moq-author`) | Linux x86_64, macOS arm64 | Download the matching release archive, verify its `.sha256`, extract, and place `moq-author` on `PATH`; see [`docs/AUTHORING_CLI.md`](docs/AUTHORING_CLI.md). This is the recommended way to author bundles, for scripts and AI agents alike |
-| MCP server (`moq-mcp`), maintenance only | Linux x86_64, macOS arm64 | For MCP clients that cannot run a command. Download the matching release archive, verify its `.sha256`, extract, and register it as a stdio server; see [`server/AGENTS.md`](server/AGENTS.md) |
-| Studio | macOS, Linux | Download the platform package from GitHub Releases |
+| Authoring CLI (`moq-author`) | Linux x86_64, macOS 15+ arm64 | Download the matching release archive, verify its `.sha256`, extract, and place `moq-author` on `PATH`; see [`docs/AUTHORING_CLI.md`](docs/AUTHORING_CLI.md). This is the recommended way to author bundles, for scripts and AI agents alike |
+| MCP server (`moq-mcp`), maintenance only | Linux x86_64, macOS 15+ arm64 | For MCP clients that cannot run a command. Download the matching release archive, verify its `.sha256`, extract, and register it as a stdio server; see [`server/AGENTS.md`](server/AGENTS.md) |
+| Studio | macOS 15+, Linux | Download the platform package from GitHub Releases |
 | Source | macOS and Linux server; desktop hosts supported by Compose | Build with `make build` or `make studio-build` |
 
 Update by downloading or pulling the new bare SemVer release. Uninstall the server by deleting the installed binary or image. Uninstall Studio with the OS package manager; on macOS, remove `moqserver-studio.app` and its user settings if desired.
 
 Stable Studio releases are signed: macOS DMGs are Developer ID signed and notarized, and Linux DEBs include a detached GPG signature. Explicit SemVer prereleases such as `1.2.0-rc.1` may be unsigned. Every release includes SHA-256 checksums, an SBOM, and GitHub artifact attestations.
+
+The macOS command-line archives (`moqserver`, `moq-author`, `moq-mcp` and `moq-format`) are not signed or notarized, so Gatekeeper blocks a downloaded binary on its first run. Verify the archive's `.sha256` and its attestation (`gh attestation verify <archive> --repo ArjangConsulting/moqserver`), then clear the quarantine flag on the extracted binary, for example `xattr -d com.apple.quarantine ./moqserver`.
 
 ### MCP skills and imports
 

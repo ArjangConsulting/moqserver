@@ -65,8 +65,9 @@ binary's dependency graph.
 ## MCP Server (maintenance only)
 
 `moq-author` (next section) is the primary authoring surface for scripts, CI and AI agents.
-`moq-mcp` stays for MCP clients that cannot run a command, but it is frozen: fix bugs, add no
-tools, and land new authoring capability in `MoqService` plus `moq-author`. The reasons are
+`moq-mcp` stays for MCP clients that cannot run a command. It takes bug fixes and the protocol
+features of the MCP Swift SDK (skills, tasks, progress), but no new `moq_*` tools: land new
+authoring capability in `MoqService` plus `moq-author`. The reasons are
 practical. It needs a built binary registered per client and machine, and its long-lived
 in-memory session is the source of the stale-state bugs the one-shot CLI cannot have.
 
@@ -88,6 +89,14 @@ Tools cover project lifecycle (`moq_create_project`, `moq_open_project`, `moq_de
 
 URL-based OpenAPI import is disabled unless the server process has `MOQ_MCP_ALLOW_NETWORK=1` set
 — `moq_import_openapi` with a local file path always works.
+
+It also publishes the four `server/skills/*/SKILL.md` files as MCP skills (`skills/list` and the
+`skill://` entries in `resources/list`). They are compiled in through the symlinks in
+`Sources/MoqMCP/Skills/`, so edit the files under `server/skills/`; a test checks that the
+published copies match them. `moq_import_har` and `moq_import_openapi` may run as MCP tasks and
+report progress per stage. A process runs its requests one at a time in arrival order
+(`ProjectQueue`): a call made during an import waits rather than failing. `serverInfo.version` is
+the release stamped by `scripts/stamp-build-info.sh`, or `unreleased` for a source build.
 
 ## Authoring CLI
 

@@ -24,7 +24,9 @@ public func makeMoqMCPServer() async throws -> Server {
             moq_open_project, then moq_upsert_endpoint + moq_upsert_variant to build out \
             endpoints, moq_validate_project to check for problems, moq_save_project to persist. \
             Read moq://docs/authoring-rules first for the format's constraints (id pattern, \
-            reserved paths, supported methods, one-default-variant rule, etc).
+            reserved paths, supported methods, one-default-variant rule, etc). The published \
+            skills are written for the moq-author CLI; each moq_* tool takes the same JSON \
+            input as the matching moq-author command, and the skills' rules apply unchanged.
             """,
         capabilities: Server.Capabilities(
             resources: .init(),
