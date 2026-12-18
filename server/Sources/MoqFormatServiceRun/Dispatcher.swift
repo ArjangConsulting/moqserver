@@ -65,7 +65,8 @@ struct Dispatcher {
     private func route(_ method: String, params: Data?) async throws -> any Encodable {
         switch method {
         case "service.info":
-            return ServiceInfo(protocolVersion: 1, capabilities: ["project-revision", "session-recovery"])
+            return ServiceInfo(
+                protocolVersion: 1, capabilities: ["project-revision", "session-recovery", "project-variables"])
         case "session.open":
             return SessionHandle(handle: await service.openSession())
         case "session.close":

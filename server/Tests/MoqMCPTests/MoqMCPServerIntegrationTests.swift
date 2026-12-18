@@ -2,6 +2,8 @@ import Foundation
 import MCP
 import Testing
 
+@testable import MoqCore
+@testable import MoqFormat
 @testable import MoqMCP
 
 /// Drives the real `Server` built by `makeMoqMCPServer()` through an in-memory client/server
@@ -253,6 +255,29 @@ struct MoqMCPServerIntegrationTests {
         } else {
             Issue.record("expected text content")
         }
+    }
+
+    @Test("an open, edit and save round trip keeps variables: in project.yml")
+    func roundTripKeepsVariables() async throws {
+        let path = tempPath("variables")
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let variables = ["baseURL": "http://api.example.test", "region": "eu"]
+        let manifest = ProjectManifest(
+            name: "ExampleApp",
+            defaults: ProjectDefaults(auth: ProjectAuthConfig(type: .none, verify: false), network: NetworkBehavior()),
+            variables: variables)
+        try ProjectWriter().write(MoqProject(manifest: manifest, endpoints: [], projectPath: path), to: path)
+
+        let client = try await connectedClient()
+        let opened = try await client.callTool(name: "moq_open_project", arguments: ["path": .string(path)])
+        #expect(opened.isError != true)
+        _ = try await client.callTool(
+            name: "moq_upsert_endpoint",
+            arguments: ["id": .string("get-users"), "method": .string("GET"), "path": .string("/users")])
+        let saved = try await client.callTool(name: "moq_save_project")
+        #expect(saved.isError != true)
+
+        #expect(try ProjectLoader().load(from: path).manifest.variables == variables)
     }
 
     @Test("a mutation tool refuses a hand-edited bundle instead of silently overwriting it")
