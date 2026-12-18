@@ -16,9 +16,9 @@ package = Path(__file__).resolve().parents[1]
 assert package.name == "moqserver", f"checkout directory must be named moqserver, got {package.name}"
 with tempfile.TemporaryDirectory(prefix="moq-consumer-") as directory:
     root = Path(directory)
-    (root / "Package.swift").write_text('''// swift-tools-version:6.0
+    (root / "Package.swift").write_text('''// swift-tools-version:6.4.4
 import PackageDescription
-let package = Package(name: "Consumer", platforms: [.macOS(.v10_15)], dependencies: [
+let package = Package(name: "Consumer", platforms: [.macOS(.v12)], dependencies: [
     .package(path: %s)
 ], targets: [.testTarget(name: "ConsumerTests", dependencies: [
     .product(name: "MoqTestSupport", package: "moqserver")

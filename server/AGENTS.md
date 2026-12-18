@@ -8,7 +8,7 @@ For cross-repo workflow and shared expectations, see the root `AGENTS.md`.
 
 ## Tech Stack
 
-- **Language**: Swift 6.2.3+ (package `swift-tools-version:6.2.3`, the MCP Swift SDK 1.x minimum); CI, releases and the Docker image use Swift 6.4.4, and a Linux CI leg tests 6.2.4
+- **Language**: Swift 6.4.4+ (package `swift-tools-version:6.4.4`); CI, releases and the Docker image use Swift 6.4.4
 - **Framework**: Vapor 4.122+ (async/await only — prepared for Vapor 5 migration)
 - **Project Format**: `.moqproj` directory bundles (YAML manifest + endpoint files, parsed with Yams)
 - **CLI**: ArgumentParser (decoupled from Vapor lifecycle)

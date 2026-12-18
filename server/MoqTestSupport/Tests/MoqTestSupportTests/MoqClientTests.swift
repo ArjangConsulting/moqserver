@@ -38,7 +38,24 @@ final class MoqClientTests: XCTestCase {
 }
 
 private final class StubProtocol: URLProtocol {
-    static var cancellation: XCTestExpectation?
+    private static let cancellationLock = NSLock()
+    nonisolated(unsafe) private static var storedCancellation: XCTestExpectation?
+
+    /// Fulfilled when a timed-out request is stopped. URL loading calls `stopLoading` on its own
+    /// thread, so reads and writes go through the lock.
+    static var cancellation: XCTestExpectation? {
+        get {
+            cancellationLock.lock()
+            defer { cancellationLock.unlock() }
+            return storedCancellation
+        }
+        set {
+            cancellationLock.lock()
+            defer { cancellationLock.unlock() }
+            storedCancellation = newValue
+        }
+    }
+
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 

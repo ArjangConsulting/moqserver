@@ -1,4 +1,4 @@
-// swift-tools-version:5.9
+// swift-tools-version:6.4.4
 import PackageDescription
 
 /// MoqTestSupport, the Swift client for driving a running moqserver from an app's UI or integration
@@ -8,8 +8,8 @@ import PackageDescription
 let package = Package(
     name: "MoqTestSupport",
     platforms: [
-        .iOS(.v13),
-        .macOS(.v10_15),
+        .iOS(.v15),
+        .macOS(.v12),
     ],
     products: [
         .library(name: "MoqTestSupport", targets: ["MoqTestSupport"])

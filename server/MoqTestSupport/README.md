@@ -13,7 +13,8 @@ See `server/skills/moqserver-scenario-design` for when to reach for this versus 
 
 The package manifest is at the repository root, so add the repository URL (Xcode: File > Add
 Package Dependencies...) and link the `MoqTestSupport` product to your UI test target. It brings in
-only this library, not the server. In your own `Package.swift`:
+only this library, not the server. It needs Swift 6.4.4 or newer (Xcode 27.3) and supports iOS 15+
+and macOS 12+. In your own `Package.swift`:
 
 ```swift
 .package(url: "https://github.com/ArjangConsulting/moqserver.git", revision: "<commit>"),

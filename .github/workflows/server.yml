@@ -42,23 +42,11 @@ jobs:
 
   test:
     needs: lint
-    name: test (${{ matrix.os }}, Swift ${{ matrix.swift }})
 
-    # 6.4.4 is the toolchain CI, releases and the Docker image use. The 6.2.4 leg keeps the
-    # package's documented minimum (swift-tools-version 6.2.3) building and passing.
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            swift: "6.4.4"
-            primary: true
-          - os: macos-latest
-            swift: "6.4.4"
-            primary: true
-          - os: ubuntu-24.04
-            swift: "6.2.4"
-            primary: false
+        os: [ubuntu-24.04, macos-latest]
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -74,16 +62,16 @@ jobs:
       - name: Set up Swift
         uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
         with:
-          swift-version: ${{ matrix.swift }}
+          swift-version: "6.4.4"
           skip-verify-signature: true
 
       - name: Cache SwiftPM build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: server/.build
-          key: swiftpm-${{ runner.os }}-${{ matrix.swift }}-${{ hashFiles('server/Package.resolved', 'server/Package.swift') }}
+          key: swiftpm-${{ runner.os }}-6.4.4-${{ hashFiles('server/Package.resolved', 'server/Package.swift') }}
           restore-keys: |
-            swiftpm-${{ runner.os }}-${{ matrix.swift }}-
+            swiftpm-${{ runner.os }}-6.4.4-
 
       - name: Build server
         run: swift build
@@ -95,17 +83,17 @@ jobs:
         run: python3 ../scripts/test_author_cli.py .build/debug/moq-author
 
       - name: Test Apple test-support package and downstream consumer
-        if: ${{ matrix.os == 'macos-latest' && matrix.primary }}
+        if: ${{ matrix.os == 'macos-latest' }}
         run: |
           swift test --package-path ..
           python3 ../scripts/test_support_consumer.py
 
       - name: Enforce Server coverage floor
-        if: ${{ matrix.os == 'ubuntu-24.04' && matrix.primary }}
+        if: ${{ matrix.os == 'ubuntu-24.04' }}
         run: python3 ../scripts/check_coverage.py "$(swift test --show-codecov-path)" --minimum 84
 
       - name: Upload Server coverage
-        if: ${{ matrix.os == 'ubuntu-24.04' && matrix.primary }}
+        if: ${{ matrix.os == 'ubuntu-24.04' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: server-coverage

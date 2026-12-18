@@ -11,7 +11,7 @@ Thanks for considering a contribution to `moqserver`.
 
 ## Requirements
 
-- Swift 5.10 or newer for the server.
+- Swift 6.4.4 or newer for the server and the Apple test-support package (Xcode 27.3 on macOS).
 - JDK 21 for Studio builds and tests.
 - Docker is optional for image validation.
 
