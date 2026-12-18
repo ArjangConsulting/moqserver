@@ -74,7 +74,11 @@ struct MoqMCPServerIntegrationTests {
         let resources = try await client.listResources().resources
         let uris = Set(resources.map(\.uri))
         let skillURIs = try await client.listSkills().skills.map(\.uri)
-        #expect(uris == Set(skillURIs).union(["moq://schema/moqproj.json", "moq://docs/authoring-rules", "moq://project/current"]))
+        #expect(
+            uris
+                == Set(skillURIs).union([
+                    "moq://schema/moqproj.json", "moq://docs/authoring-rules", "moq://project/current",
+                ]))
     }
 
     @Test("moq://schema/moqproj.json resource returns the real schema, byte-for-byte")

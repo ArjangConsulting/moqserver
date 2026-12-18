@@ -26,7 +26,7 @@ struct MoqServiceTests {
         _ = try await service.createProject(handle: handle, manifest: manifest(), path: path, force: false)
         let source = path + ".yaml"
         defer { try? FileManager.default.removeItem(atPath: source) }
-        try """
+        let spec = """
             openapi: 3.0.0
             info: {title: Example, version: "1"}
             paths:
@@ -34,7 +34,8 @@ struct MoqServiceTests {
                 get:
                   responses:
                     "200": {description: OK}
-            """.write(toFile: source, atomically: true, encoding: .utf8)
+            """
+        try spec.write(toFile: source, atomically: true, encoding: .utf8)
         let operation = Task {
             try await service.importOpenAPI(
                 handle: handle, input: .init(source: source), common: .init(), autosave: true

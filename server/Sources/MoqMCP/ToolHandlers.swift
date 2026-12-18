@@ -1,11 +1,9 @@
 import Foundation
-import Synchronization
-
 import MCP
-
 import MoqCore
 import MoqFormat
 import MoqService
+import Synchronization
 
 /// Thin transport adapter: decode MCP tool arguments into `MoqService`'s own input types, call
 /// the service, encode its result back into a `CallTool.Result`. No project mutation, validation,
@@ -20,7 +18,8 @@ func registerToolHandlers(on server: Server, service: MoqService, handle: String
     await server.setHandler(for: CallTool.self) { params, context in
         let isImport = params.name == "moq_import_har" || params.name == "moq_import_openapi"
         guard let permit = session.acquire(isImport: isImport) else {
-            return try toolError(code: "session_busy", message: "Wait for the active project operation before retrying.")
+            return try toolError(
+                code: "session_busy", message: "Wait for the active project operation before retrying.")
         }
         if isImport {
             return try await context.runAsTask { task in
