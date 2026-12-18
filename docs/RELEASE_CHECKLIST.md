@@ -31,7 +31,7 @@ git push origin 1.2.3
 - [ ] Confirm the `moqserver`, `moq-author`, `moq-mcp` and `moq-format` archives each contain their executable, for both Linux x86_64 and macOS arm64.
 - [ ] Confirm `moqserver --version` and `moq-author --version` print the tag, and that `moq-mcp` reports it as `serverInfo.version`.
 - [ ] Confirm checksums, signatures where required, SBOM, and GitHub attestations exist.
-- [ ] Confirm the GHCR image tag exists and the high/critical vulnerability scan passed. The publish job pushes the image only after every other release job has passed.
+- [ ] Confirm the GHCR image tag exists and the high/critical vulnerability scan passed. The publish job creates a draft release with the assets, then pushes and attests the image, then publishes the release. To re-run only the publish job, do it within 7 days, while the scanned image artifact is kept; after that, re-run the `docker` job too.
 - [ ] Confirm the GitHub Release is published only after all required jobs succeed.
 - [ ] Install each artifact on a supported host and run a basic sample request.
 - [ ] Verify `gh attestation verify <artifact> --repo ArjangConsulting/moqserver` for at least one artifact.

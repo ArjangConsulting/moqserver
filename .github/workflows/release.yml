@@ -222,7 +222,7 @@ jobs:
           swift build -c release --product moq-mcp
           BIN_DIR="$(swift build -c release --show-bin-path)"
           # Protocol smoke test: initialize must report the release, skills/list must list the
-          # embedded skills, and nothing but JSON-RPC may reach stdout. moq-mcp keeps running
+          # embedded skills, and every line on stdout must be JSON-RPC. moq-mcp keeps running
           # after replying (it's a long-lived stdio server), so bound its lifetime with a FIFO +
           # background process rather than `timeout`, which isn't reliably present on macOS runners.
           FIFO="${RUNNER_TEMP}/moq-mcp-in.$$"
@@ -234,15 +234,22 @@ jobs:
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"1.0"}}}' >&3
           printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}' >&3
           printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"skills/list","params":{}}' >&3
-          sleep 3
+          for _ in $(seq 1 60); do
+            if grep -q '"id":2' "${OUT_FILE}"; then break; fi
+            sleep 0.5
+          done
           exec 3>&-
           kill "${MCP_PID}" 2>/dev/null || true
           wait "${MCP_PID}" 2>/dev/null || true
           rm -f "${FIFO}"
-          grep -qF '"serverInfo":{"name":"moqserver-mcp","version":"${{ needs.preflight.outputs.version }}"}' "${OUT_FILE}" \
-            || { echo "moq-mcp did not report the release in initialize"; cat "${OUT_FILE}"; exit 1; }
-          grep -qF '"name":"moqserver-authoring"' "${OUT_FILE}" \
-            || { echo "moq-mcp did not list its skills"; cat "${OUT_FILE}"; exit 1; }
+          python3 - "${OUT_FILE}" "${{ needs.preflight.outputs.version }}" <<'PY' \
+            || { echo "moq-mcp smoke test failed"; cat "${OUT_FILE}"; exit 1; }
+          import json, sys
+          replies = {message.get("id"): message for message in map(json.loads, open(sys.argv[1]).read().splitlines())}
+          assert replies[1]["result"]["serverInfo"]["version"] == sys.argv[2], "serverInfo.version is not the release"
+          names = {skill["frontmatter"]["name"] for skill in replies[2]["result"]["skills"]}
+          assert "moqserver-authoring" in names, "skills/list does not list the embedded skills"
+          PY
           STAGE="${RUNNER_TEMP}/moq-mcp"
           mkdir -p "${STAGE}"
           cp "${BIN_DIR}/moq-mcp" "${STAGE}/moq-mcp"
@@ -581,7 +588,7 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
       # The scanned image is handed to the publish job, which pushes it only after every other
-      # release job has passed, so a failed release never leaves an image under its tag.
+      # release job has passed and the draft release holds the other assets.
       - name: Save scanned server image
         run: |
           docker save ghcr.io/arjangconsulting/moqserver/server:${{ needs.preflight.outputs.version }} \
@@ -590,7 +597,7 @@ jobs:
         with:
           name: server-image
           path: ${{ runner.temp }}/server-image.tar.gz
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
   publish:
@@ -609,10 +616,17 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
-      - name: Load scanned server image
+      - name: Create a draft GitHub release with its assets
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mv release-assets/server-image.tar.gz "${RUNNER_TEMP}/server-image.tar.gz"
-          gunzip -c "${RUNNER_TEMP}/server-image.tar.gz" | docker load
+          FLAGS=(--draft --verify-tag --title "${GITHUB_REF_NAME}" --generate-notes)
+          if [[ "${{ needs.preflight.outputs.prerelease }}" == true ]]; then FLAGS+=(--prerelease); fi
+          gh release create "${GITHUB_REF_NAME}" "${FLAGS[@]}"
+          gh release upload "${GITHUB_REF_NAME}" release-assets/*
+      - name: Load scanned server image
+        run: gunzip -c "${RUNNER_TEMP}/server-image.tar.gz" | docker load
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
@@ -633,12 +647,7 @@ jobs:
           subject-name: ghcr.io/arjangconsulting/moqserver/server
           subject-digest: ${{ steps.publish-image.outputs.digest }}
           push-to-registry: true
-      - name: Create, populate, and publish GitHub release
+      - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          FLAGS=(--draft --verify-tag --title "${GITHUB_REF_NAME}" --generate-notes)
-          if [[ "${{ needs.preflight.outputs.prerelease }}" == true ]]; then FLAGS+=(--prerelease); fi
-          gh release create "${GITHUB_REF_NAME}" "${FLAGS[@]}"
-          gh release upload "${GITHUB_REF_NAME}" release-assets/*
-          gh release edit "${GITHUB_REF_NAME}" --draft=false
+        run: gh release edit "${GITHUB_REF_NAME}" --draft=false
