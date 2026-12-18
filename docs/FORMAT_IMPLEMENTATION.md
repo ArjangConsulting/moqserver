@@ -65,6 +65,8 @@ A response body (inline `body`, `body_file`, or a streamed body) may contain `{{
 
 `project.yml` may declare `redact:` with `headers`, `query_parameters` and `except: {headers, query_parameters}`, each a list of non-blank names compared ignoring case, `-` and `_`. They add to or exempt from the built-in credential names ([RUNTIME_WORKFLOWS.md](RUNTIME_WORKFLOWS.md#credential-names)). `except.headers` may not name `Authorization`, `Proxy-Authorization`, `Cookie` or `Set-Cookie` (`E_PROTECTED_REDACT_EXCEPTION`); a blank name is `E_BLANK_REDACT_NAME`.
 
+`project.yml` may declare `variables:`, a map of names (`^[A-Za-z_][A-Za-z0-9_]*$`, case-sensitive) to string values without control characters. A response header value or body refers to one as exactly `{{name}}`; anything else, such as `{{ name }}` or a lone `{{`, is literal text, and there is no escape syntax and no nesting. A reference to an undeclared name is the warning `W_UNDECLARED_VARIABLE` and is served as written. `{{{name}}}` renders as `{value}`: the first brace is literal. Because there is no escape, the literal text `{{name}}` of a declared name cannot appear in a response. The loader reads an unquoted scalar under `variables:` as its text (`port: 8080` is `"8080"`, `x: null` is `"null"`, `x: ~` is `"~"`, `x:` is `""`); the writer always quotes values.
+
 ### YAML loading
 
 - parse YAML into raw structures
