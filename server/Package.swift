@@ -344,6 +344,8 @@ let package = Package(
             dependencies: [
                 .target(name: "MoqCLI"),
                 .target(name: "MoqCore"),
+                .target(name: "MoqFormat"),
+                .target(name: "MoqRuntime"),
             ],
             path: "Tests/MoqCLITests"
         ),

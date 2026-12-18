@@ -148,6 +148,15 @@ public struct ServeCommand: AsyncParsableCommand {
     )
     var watch = false
 
+    @ArgumentParser.Option(
+        name: .customLong("variable"),
+        help: ArgumentHelp(
+            "Override a project variable for this run, as name=value. Wins over MOQ_VAR_<name> in the "
+                + "environment and over the default under variables: in project.yml, also on reload. Never "
+                + "written to the bundle. Repeat for several.")
+    )
+    var variables: [String] = []
+
     public init() {}
 
     public mutating func validate() throws {
@@ -209,13 +218,25 @@ public struct ServeCommand: AsyncParsableCommand {
             throw ExitCode.validationFailure
         }
 
+        let overrides: VariableOverrides
+        do {
+            overrides = try variableOverrides(environment: ProcessInfo.processInfo.environment)
+        } catch {
+            logger.error("Invalid variable override", metadata: ["error": "\(error)"])
+            print("Aborting: \(error)")
+            throw ExitCode.validationFailure
+        }
+
         warnIfExposedWithoutAdminAuth(config: serverConfig)
 
         await store.configureVariantOverridePersistence(path: serverConfig?.overridesPersistencePath)
         await store.configureSessionExpiry(idleTimeout: TimeInterval(sessionIdleTimeout))
 
+        let flags = CredentialFlags(
+            headers: redactHeaders, queryParameters: redactQueryParameters, exceptHeaders: exceptHeaders,
+            exceptQueryParameters: exceptQueryParameters)
         logger.info("Loading project from \(project)")
-        let loadedProject = try await loadProject(from: project, into: store)
+        let loadedProject = try await loadProject(into: store, credentialFlags: flags, overrides: overrides)
         let addons = try activateAddons(for: loadedProject)
 
         let endpoints = await store.allEndpoints()
@@ -233,16 +254,15 @@ public struct ServeCommand: AsyncParsableCommand {
             "Starting mock server", metadata: ["hostname": "\(hostname)", "port": "\(port)", "scheme": "\(scheme)"])
 
         let projectPath = project
-        let flags = CredentialFlags(
-            headers: redactHeaders, queryParameters: redactQueryParameters, exceptHeaders: exceptHeaders,
-            exceptQueryParameters: exceptQueryParameters)
         let server = try await buildMockServer(
             store: store, config: serverConfig, addons: addons, requireSession: requireSession,
             requestBodyCaptureLimit: captureRequestBodies, captureRequestHeaders: captureRequestHeaders,
             captureRequestQuery: captureRequestQuery, credentialNames: flags.names(for: loadedProject),
             maxRequestBodySize: maxBodySize, cors: cors, tls: tls,
-            reloadSource: { try Self.loadSnapshot(from: projectPath, credentialFlags: flags) }, hostname: hostname,
-            port: port)
+            reloadSource: {
+                try Self.prepare(path: projectPath, credentialFlags: flags, overrides: overrides).snapshot
+            },
+            hostname: hostname, port: port)
 
         let watcher = watch ? server.reloader.map { ProjectWatcher(path: projectPath, reloader: $0).start() } : nil
         defer { watcher?.cancel() }
@@ -258,20 +278,44 @@ public struct ServeCommand: AsyncParsableCommand {
         await store.flushVariantOverridePersistence()
     }
 
-    /// Loads, validates and converts the bundle for `POST /_admin/reload` and `--watch`. Errors
-    /// leave the previous version serving.
-    static func loadSnapshot(
-        from path: String, credentialFlags: CredentialFlags = CredentialFlags()
-    ) throws -> RuntimeProjectSnapshot {
+    /// This run's variable overrides: `--variable` arguments and `MOQ_VAR_<name>` entries of
+    /// `environment`, which `run()` reads from the process once.
+    func variableOverrides(environment: [String: String]) throws -> VariableOverrides {
+        try VariableOverrides(arguments: variables, environment: environment)
+    }
+
+    /// Loads, validates, resolves variables and converts the bundle. Startup, `POST /_admin/reload`
+    /// and `--watch` all come through here with the overrides captured at startup, so a reload
+    /// keeps them while picking up new defaults. A failed reload leaves the previous version
+    /// serving.
+    static func prepare(
+        path: String, credentialFlags: CredentialFlags = CredentialFlags(),
+        overrides: VariableOverrides = VariableOverrides()
+    ) throws -> PreparedProject {
         let project = try ProjectLoader().load(from: path)
-        let errors = ProjectValidator().validate(project).filter { $0.severity == .error }
-        guard errors.isEmpty else {
-            throw ProjectSnapshotError.invalid(errors.map(\.description))
+        let diagnostics = ProjectValidator().validate(project)
+        guard !diagnostics.contains(where: { $0.severity == .error }) else {
+            throw ProjectSnapshotError.invalid(diagnostics)
         }
-        return RuntimeProjectSnapshot(
-            endpoints: try ProjectToRuntimeConverter.convert(project),
+        let variables = try ProjectVariables.resolve(declared: project.manifest.variables, overrides: overrides)
+        logger.info(
+            "Resolved project variables",
+            metadata: [
+                "declared": "\(variables.names.count)",
+                "overridden": "\(Self.describeOverrides(variables).joined(separator: ", "))",
+            ])
+        let snapshot = RuntimeProjectSnapshot(
+            endpoints: try ProjectToRuntimeConverter.convert(project, variables: variables),
             scenarios: ProjectToRuntimeConverter.scenarioOverrides(project),
             credentialNames: credentialFlags.names(for: project))
+        return PreparedProject(project: project, diagnostics: diagnostics, variables: variables, snapshot: snapshot)
+    }
+
+    /// `name (source)` for every overridden variable, sorted by name. Never the value.
+    static func describeOverrides(_ variables: ResolvedVariables) -> [String] {
+        variables.overriddenNames.compactMap { name in
+            variables.source(of: name).map { "\(name) (\($0))" }
+        }
     }
 
     /// Warns when the server is reachable from other machines but the admin API has no credentials.
@@ -309,55 +353,84 @@ public struct ServeCommand: AsyncParsableCommand {
 
     // MARK: - Project Loading
 
-    private func loadProject(from path: String, into store: InMemoryMockStore) async throws -> MoqProject {
-        let loader = ProjectLoader()
-        let project = try loader.load(from: path)
-
-        // Validate the project before serving — fail fast on schema or semantic errors.
-        let validator = ProjectValidator()
-        let diagnostics = validator.validate(project)
-        let errors = diagnostics.filter { $0.severity == .error }
-        let warnings = diagnostics.filter { $0.severity == .warning }
-        if !diagnostics.isEmpty {
-            print("Project validation: \(errors.count) error(s), \(warnings.count) warning(s)")
-            for diagnostic in diagnostics {
-                print("  \(diagnostic)")
-            }
-        }
-        if !errors.isEmpty {
+    /// Prepares the bundle for startup and registers it in `store`. Validation errors, an override
+    /// the bundle cannot take and a conversion error each print why and abort.
+    func loadProject(
+        into store: InMemoryMockStore, credentialFlags: CredentialFlags, overrides: VariableOverrides
+    ) async throws -> MoqProject {
+        let prepared: PreparedProject
+        do {
+            prepared = try Self.prepare(path: project, credentialFlags: credentialFlags, overrides: overrides)
+        } catch ProjectSnapshotError.invalid(let diagnostics) {
+            Self.printDiagnostics(diagnostics)
+            let errors = diagnostics.filter { $0.severity == .error }
             logger.error("Project validation failed", metadata: ["errors": "\(errors.count)"])
             print(
-                "Aborting: project has \(errors.count) validation error(s). Run `moqserver validate --project \(path)` for details."
+                "Aborting: project has \(errors.count) validation error(s). Run `moqserver validate --project \(project)` for details."
             )
             throw ExitCode.failure
+        } catch let error as VariableError {
+            logger.error("Variable override refused", metadata: ["error": "\(error)"])
+            print("Aborting: \(error)")
+            throw ExitCode.failure
+        } catch let error as ProjectConversionError {
+            logger.error("Project conversion failed", metadata: ["error": "\(error)"])
+            print("Aborting: \(error)")
+            throw ExitCode.failure
+        }
+        Self.printDiagnostics(prepared.diagnostics)
+        for override in Self.describeOverrides(prepared.variables) {
+            print("Variable \(override)")
         }
 
-        let endpoints = try ProjectToRuntimeConverter.convert(project)
-        for endpoint in endpoints {
+        for endpoint in prepared.snapshot.endpoints {
             await store.register(endpoint)
         }
         // Defined after every endpoint is registered (overrides are checked against them), and
         // before any session exists, so each session's snapshot starts with them.
-        for (name, overrides) in ProjectToRuntimeConverter.scenarioOverrides(project).sorted(by: { $0.key < $1.key }) {
+        for (name, overrides) in prepared.snapshot.scenarios.sorted(by: { $0.key < $1.key }) {
             try await store.defineScenario(RuntimeScenario(name: name, overrides: overrides))
         }
-        if let count = project.manifest.scenarios?.count, count > 0 {
-            logger.info("Defined bundle scenarios", metadata: ["count": "\(count)"])
+        if !prepared.snapshot.scenarios.isEmpty {
+            logger.info("Defined bundle scenarios", metadata: ["count": "\(prepared.snapshot.scenarios.count)"])
         }
         logger.info(
             "Loaded project",
-            metadata: ["name": "\(project.manifest.name)", "path": "\(path)", "endpoints": "\(endpoints.count)"])
-        print("Loaded project \"\(project.manifest.name)\" from \(path)")
-        return project
+            metadata: [
+                "name": "\(prepared.project.manifest.name)", "path": "\(project)",
+                "endpoints": "\(prepared.snapshot.endpoints.count)",
+            ])
+        print("Loaded project \"\(prepared.project.manifest.name)\" from \(project)")
+        return prepared.project
+    }
+
+    private static func printDiagnostics(_ diagnostics: [ValidationDiagnostic]) {
+        guard !diagnostics.isEmpty else { return }
+        let errors = diagnostics.filter { $0.severity == .error }.count
+        print("Project validation: \(errors) error(s), \(diagnostics.count - errors) warning(s)")
+        for diagnostic in diagnostics {
+            print("  \(diagnostic)")
+        }
     }
 }
 
+/// A bundle loaded, validated and converted with this run's variables.
+struct PreparedProject: Sendable {
+    let project: MoqProject
+    /// Warnings only: a bundle with errors is never prepared.
+    let diagnostics: [ValidationDiagnostic]
+    let variables: ResolvedVariables
+    let snapshot: RuntimeProjectSnapshot
+}
+
 enum ProjectSnapshotError: Error, CustomStringConvertible {
-    case invalid([String])
+    /// Every diagnostic of a bundle that has at least one error.
+    case invalid([ValidationDiagnostic])
 
     var description: String {
         switch self {
-        case .invalid(let errors):
+        case .invalid(let diagnostics):
+            let errors = diagnostics.filter { $0.severity == .error }.map(\.description)
             return "Project has \(errors.count) validation error(s): " + errors.joined(separator: "; ")
         }
     }
