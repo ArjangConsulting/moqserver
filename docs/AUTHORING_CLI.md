@@ -64,6 +64,28 @@ example `verify_signature: Required, and must be false`. `disable` does nothing 
 isn't enabled, and refuses with `E_ADDON_IN_USE` while a variant's `request_match.addons` still
 names it. [ADDONS.md](ADDONS.md) lists each add-on's keys.
 
+## Variables
+
+```sh
+moq-author variable list --project ./api.moqproj
+moq-author variable set --project ./api.moqproj --name baseURL --value http://api.example.test
+moq-author variable remove --project ./api.moqproj --name baseURL
+```
+
+Each prints `{"variables": {name: default}}`, sorted by name. `set` writes the variable under
+`variables:` in `project.yml`, or replaces the value of one already declared; an empty value is
+allowed, and a value that starts with a dash is passed as `--value=-x`. It refuses a name that
+doesn't match `^[A-Za-z_][A-Za-z0-9_]*$` with `E_INVALID_VARIABLE_NAME`, and a value with a control
+character (tab, line break, NUL) with `E_INVALID_VARIABLE_VALUE`, before saving anything. `remove`
+refuses a name that isn't declared with `E_VARIABLE_NOT_FOUND`. Removing a variable that a response
+still refers to as `{{name}}` is allowed: `project validate` then warns with `W_UNDECLARED_VARIABLE`
+(an error under `--strict`), and the text is served as written.
+
+These commands read and write only the bundle. They ignore `MOQ_VAR_<name>` environment variables
+and serve-time `--variable` overrides, which are deployment inputs: `list` always shows the
+defaults saved in `project.yml`. `moq-format` reports the `project-variables` capability in
+`service.info`; Studio edits `variables` as part of the manifest it writes with `project.write`.
+
 ## Output and errors
 
 Every successful operation emits one JSON document on stdout. Operational errors emit one

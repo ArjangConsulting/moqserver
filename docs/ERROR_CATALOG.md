@@ -112,6 +112,7 @@ Any other status a request is aborted with reports its reason phrase in snake_ca
 | `E_ADDON_NOT_ENABLED` | A variant matches on an add-on that `project.yml` doesn't enable; add it under `addons:`. |
 | `E_INVALID_ADDON_MATCH` | Fix the add-on's `request_match` spec at the reported field. |
 | `E_ADDON_IN_USE` | `moq-author addon disable` only: a variant's `request_match.addons` still names the add-on; remove those matches first. |
+| `E_VARIABLE_NOT_FOUND` | `moq-author variable remove` only: `variables:` in `project.yml` doesn't declare that name; `variable list` shows what is declared. `variable set` reports an invalid name or value as `E_INVALID_VARIABLE_NAME` / `E_INVALID_VARIABLE_VALUE`. |
 | `E_FORMAT_UNAVAILABLE` | Retry the format service from Studio's Tools menu. |
 
 `moq-author` suppresses routine library logs so failures are one parseable JSON document on stderr.
