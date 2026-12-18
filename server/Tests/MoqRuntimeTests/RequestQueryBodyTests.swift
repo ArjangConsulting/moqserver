@@ -601,22 +601,26 @@ struct RequestQueryBodyTests {
             app, #"{"endpoint":"POST /v1/events","body":[{"path":"$.s","matchesRegex":"^(a+)+$"}]}"#)
         #expect(ContinuousClock.now - started < .seconds(BodyConditionEvaluator.regexTimeLimit * 3))
 
-        let refusedAtTimeLimit = {
+        #if os(Linux)
+        // Foundation's regex engine on Linux abandons a long backtracking search and reports no
+        // match, without an error, so the query is answered wrongly instead of refused.
+        let silentNoMatch =
+            answer.status == .ok && answer.result?.ok == false && answer.result?.count == 0
+            && answer.result?.undecided.isEmpty == true
+        #else
+        let silentNoMatch = false
+        #endif
+        if silentNoMatch {
+            withKnownIssue("Linux abandons catastrophic regex searches silently") {
+                Issue.record("The search reported no match instead of stopping at the time limit")
+            }
+        } else {
             #expect(answer.status == .badRequest)
             #expect(
                 answer.error
                     == "body[0].matchesRegex '^(a+)+$' took longer than the server allows on the recorded bodies; use a simpler pattern"
             )
         }
-        #if os(Linux)
-        // Foundation's regex engine on Linux abandons a long backtracking search and reports no
-        // match, without an error, so the query can be answered wrongly instead of refused.
-        withKnownIssue("Linux abandons catastrophic regex searches silently", isIntermittent: true) {
-            refusedAtTimeLimit()
-        }
-        #else
-        refusedAtTimeLimit()
-        #endif
         try await app.asyncShutdown()
     }
 
