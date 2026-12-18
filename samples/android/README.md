@@ -30,6 +30,8 @@ Open `samples/android` in Android Studio and run the `app` module.
 - Android Emulator: `http://10.0.2.2:8080`
 - Physical device on same network: `http://<your-mac-lan-ip>:8080`
 
+The showcase bundle writes no absolute URLs. A bundle that does, through a `{{baseURL}}` project variable, gets the address for each run from the server's command line, for example `--hostname 0.0.0.0 --variable baseURL=http://10.0.2.2:8080` for the emulator; the server never reads it from the request.
+
 The debug build permits cleartext HTTP for this local workflow. Release builds disable cleartext traffic; use HTTPS for a distributed build.
 
 ## Test flow

@@ -20,7 +20,7 @@ swift run moqserver serve \
   --port 8080
 ```
 
-Running the server natively on a Mac needs macOS 27 or later. On an older Mac, or without a Swift toolchain, run the container image from the repository root instead (build it with `make docker-build`, or use a release image from `ghcr.io/arjangconsulting/moqserver/server`):
+Running the server natively on a Mac needs macOS 27 or later. On an older Mac, or without a Swift toolchain, run the container image from the repository root instead (build it with `make docker-build`, or use a release image from `ghcr.io/arjangconsulting/moqserver/server`; the image is `linux/amd64`, so it is emulated on Apple Silicon):
 
 ```bash
 docker run --rm -p 8080:8080 \

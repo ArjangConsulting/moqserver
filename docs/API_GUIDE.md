@@ -91,7 +91,8 @@ variables:
 Each run can override a default without editing the bundle, with `--variable name=value` (repeat it
 for several) or an environment variable `MOQ_VAR_<name>`. An argument wins over the environment,
 which wins over the default. Startup fails when an override names a variable the bundle does not
-declare, or when an argument has no `=` or appears twice. The server prints the overridden names and
+declare (exit code 1), or when an argument has no `=`, appears twice, or has an invalid name or a
+control character in its value (exit code 64). The server prints the overridden names and
 where each came from, never the values. Overrides are never written to the bundle, and a reload
 (`POST /_admin/reload` or `--watch`) keeps them while picking up changed defaults; a reload of a
 bundle that no longer declares an overridden variable fails and the previous version keeps serving.
@@ -202,8 +203,8 @@ cd server
 swift run moqserver validate --project ../path/to/my-api.moqproj
 ```
 
-Exits `0` when there are no errors; warnings are printed but do not fail. Exits non-zero and prints
-diagnostics if there are errors. It also resolves [variables](#project-variables) and converts the
+Exits `0` when there are no errors; warnings are printed but do not fail. Exits `1` and prints
+diagnostics if there are errors, and `64` for a malformed `--variable` or `MOQ_VAR_` entry. It also resolves [variables](#project-variables) and converts the
 bundle as `serve` would, with the same `--variable name=value` and `MOQ_VAR_<name>` overrides, so an
 override for an undeclared variable is an error here too.
 
@@ -564,7 +565,8 @@ admin:
 
 ## 12. Docker Usage
 
-Release images are published as `ghcr.io/arjangconsulting/moqserver/server:<version>`. With no
+Release images are published as `ghcr.io/arjangconsulting/moqserver/server:<version>` for
+`linux/amd64` only; on Apple Silicon Docker runs them under emulation. With no
 arguments, the image serves `/app/project.moqproj` on `0.0.0.0:8080`:
 
 ```bash
