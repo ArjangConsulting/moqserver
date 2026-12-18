@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "moqserver",
     platforms: [
-        .macOS(.v15)
+        .macOS(.v27)
     ],
     products: [
         .executable(name: "moqserver", targets: ["Run"]),
@@ -13,12 +13,15 @@ let package = Package(
         .executable(name: "moq-author", targets: ["MoqAuthorRun"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/vapor/vapor.git", from: "4.122.3"),
+        .package(url: "https://github.com/vapor/vapor.git", exact: "5.0.0-beta.7", traits: []),
         .package(url: "https://github.com/jpsim/Yams.git", from: "6.2.2"),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2"),
         .package(url: "https://github.com/apple/swift-log.git", from: "1.16.2"),
-        .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.0"),
         .package(url: "https://github.com/apple/swift-nio-ssl.git", from: "2.37.6"),
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.0"),
+        .package(url: "https://github.com/apple/swift-http-types.git", from: "1.8.0"),
+        .package(url: "https://github.com/apple/swift-configuration.git", from: "1.5.0"),
+        .package(url: "https://github.com/vapor/routing-kit.git", exact: "5.0.0-beta.3"),
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.1.1"),
         .package(url: "https://github.com/mattpolzin/OpenAPIKit.git", from: "7.0.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0"),
@@ -196,10 +199,13 @@ let package = Package(
                 .target(name: "MoqAddonKit"),
                 .target(name: "MoqAddons"),
                 .target(name: "MoqCore"),
+                .product(name: "Configuration", package: "swift-configuration"),
+                .product(name: "HTTPTypes", package: "swift-http-types"),
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "NIOConcurrencyHelpers", package: "swift-nio"),
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOSSL", package: "swift-nio-ssl"),
+                .product(name: "RoutingKit", package: "routing-kit"),
                 .product(name: "Vapor", package: "vapor"),
                 .product(name: "Yams", package: "Yams"),
             ],
@@ -228,6 +234,18 @@ let package = Package(
                 .target(name: "MoqCLI")
             ],
             path: "Sources/Run"
+        ),
+
+        // MARK: - MoqRuntimeTestSupport
+        // Request helper shared by the runtime and integration tests. No product links it.
+        .target(
+            name: "MoqRuntimeTestSupport",
+            dependencies: [
+                .product(name: "HTTPTypes", package: "swift-http-types"),
+                .product(name: "Vapor", package: "vapor"),
+                .product(name: "VaporTesting", package: "vapor"),
+            ],
+            path: "Sources/MoqRuntimeTestSupport"
         ),
 
         // MARK: - Tests
@@ -268,8 +286,9 @@ let package = Package(
                 .target(name: "MoqAddons"),
                 .target(name: "MoqCore"),
                 .target(name: "MoqRuntime"),
+                .target(name: "MoqRuntimeTestSupport"),
+                .product(name: "HTTPTypes", package: "swift-http-types"),
                 .product(name: "VaporTesting", package: "vapor"),
-                .product(name: "XCTVapor", package: "vapor"),
             ],
             path: "Tests/MoqRuntimeTests",
             resources: [
@@ -282,8 +301,9 @@ let package = Package(
                 .target(name: "MoqCore"),
                 .target(name: "MoqFormat"),
                 .target(name: "MoqRuntime"),
+                .target(name: "MoqRuntimeTestSupport"),
+                .product(name: "HTTPTypes", package: "swift-http-types"),
                 .product(name: "VaporTesting", package: "vapor"),
-                .product(name: "XCTVapor", package: "vapor"),
             ],
             path: "Tests/MoqIntegrationTests",
             resources: [

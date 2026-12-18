@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqCore
 @testable import MoqFormat
@@ -10,11 +11,11 @@ import XCTVapor
 
 /// Run Vapor requests through the swift-testing helper.
 private func withApp(
-    _ app: Application, _ method: HTTPMethod, _ path: String,
-    headers: HTTPHeaders = [:],
-    check: @Sendable (TestingHTTPResponse) async throws -> Void
+    _ app: Application, _ method: HTTPRequest.Method, _ path: String,
+    headers: TestHeaders = [:],
+    check: @Sendable (TestResponse) async throws -> Void
 ) async throws {
-    try await app.testing().test(method, path, headers: headers, afterResponse: check)
+    try await app.test(method, path, headers: headers, afterResponse: check)
 }
 
 @Suite("Smoke Tests — Common Real-World Scenarios")
@@ -43,11 +44,11 @@ struct SmokeTests {
 
         let config = ServerConfig(auth: .init(bearerTokens: ["valid-token"]))
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         // REST endpoint with auth
         try await withApp(
-            app, .GET, "/api/v1/users",
+            app, .get, "/api/v1/users",
             headers: [
                 "Authorization": "Bearer valid-token",
                 "Accept": "application/json",
@@ -69,10 +70,10 @@ struct SmokeTests {
     func errorResponseFormat() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         // 404 for nonexistent endpoint
-        try await withApp(app, .GET, "/does-not-exist") { res in
+        try await withApp(app, .get, "/does-not-exist") { res in
             #expect(res.status == .notFound)
             let data = Data(res.body.string.utf8)
             let error = try JSONDecoder().decode(ErrorResponse.self, from: data)
@@ -96,9 +97,9 @@ struct SmokeTests {
         }
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await withApp(app, .GET, "/_admin/endpoints") { res in
+        try await withApp(app, .get, "/_admin/endpoints") { res in
             #expect(res.status == .ok)
             let data = Data(res.body.string.utf8)
             let items = try JSONDecoder().decode([EndpointListItem].self, from: data)

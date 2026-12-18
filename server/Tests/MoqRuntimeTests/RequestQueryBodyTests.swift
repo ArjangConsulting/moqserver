@@ -1,15 +1,16 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqCore
 @testable import MoqRuntime
 
 struct RequestQueryBodyTests {
     private struct Answer {
-        let status: HTTPStatus
+        let status: HTTPResponse.Status
         let result: RequestQueryResult?
         let error: String?
     }
@@ -31,26 +32,26 @@ struct RequestQueryBodyTests {
 
     private func send(
         _ app: Application, _ body: String, path: String = "/v1/events",
-        contentType: String = "application/json", headers: HTTPHeaders = [:]
+        contentType: String = "application/json", headers: TestHeaders = [:]
     ) async throws {
         var allHeaders = headers
         allHeaders.replaceOrAdd(name: .contentType, value: contentType)
-        try await app.testing().test(.POST, path, headers: allHeaders, body: ByteBuffer(string: body)) { _ async in }
+        try await app.test(.post, path, headers: allHeaders, body: Data(string: body)) { _ async in }
     }
 
     private func send(_ app: Application, bytes: [UInt8]) async throws {
-        try await app.testing().test(
-            .POST, "/v1/events", headers: ["Content-Type": "application/octet-stream"],
-            body: ByteBuffer(bytes: bytes)
+        try await app.test(
+            .post, "/v1/events", headers: ["Content-Type": "application/octet-stream"],
+            body: Data(bytes)
         ) { _ async in }
     }
 
-    private func ask(_ app: Application, _ json: String, headers: HTTPHeaders = [:]) async throws -> Answer {
+    private func ask(_ app: Application, _ json: String, headers: TestHeaders = [:]) async throws -> Answer {
         var answer = Answer(status: .internalServerError, result: nil, error: nil)
         var allHeaders = headers
         allHeaders.replaceOrAdd(name: .contentType, value: "application/json")
-        try await app.testing().test(
-            .POST, "/_admin/requests/query", headers: allHeaders, body: ByteBuffer(string: json)
+        try await app.test(
+            .post, "/_admin/requests/query", headers: allHeaders, body: Data(string: json)
         ) { res async in
             let result = res.status == .ok ? try? res.content.decode(RequestQueryResult.self) : nil
             let error = res.status == .ok ? nil : try? res.content.decode(ErrorResponse.self).error
@@ -67,7 +68,9 @@ struct RequestQueryBodyTests {
     }
 
     /// The reason a query was refused, after checking its status.
-    private func refusal(_ app: Application, _ json: String, status: HTTPStatus = .badRequest) async throws -> String {
+    private func refusal(
+        _ app: Application, _ json: String, status: HTTPResponse.Status = .badRequest
+    ) async throws -> String {
         let answer = try await ask(app, json)
         #expect(answer.status == status)
         return answer.error ?? ""
@@ -82,6 +85,7 @@ struct RequestQueryBodyTests {
     @Test("The driving case: two kinds of call share an endpoint and only one kind is counted")
     func drivingCase() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"type":"view","item":"sku-1"}"#)
         try await send(app, #"{"type":"purchase","item":"sku-1"}"#)
         try await send(app, #"{"type":"view","item":"sku-2"}"#)
@@ -96,12 +100,12 @@ struct RequestQueryBodyTests {
         let none = try await verdict(
             app, #"{"endpoint":"POST /v1/events","times":0,"body":[{"path":"$.type","equals":"refund"}]}"#)
         #expect(none.ok)
-        try await app.asyncShutdown()
     }
 
     @Test("equals compares booleans, strings, numbers, null, objects without member order, and arrays in order")
     func equalsValues() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(
             app,
             #"{"done":true,"name":"x","n":1,"nil":null,"obj":{"a":1,"b":[1,2]},"arr":[1,2],"id":1234567890123456789,"s":"1","big":123456789012345678901234567890123456789012345678901}"#
@@ -120,12 +124,12 @@ struct RequestQueryBodyTests {
         #expect(try await !holds(app, #"{"path":"$.missing","equals":null}"#))
         let typed = try await verdict(app, #"{"endpoint":"POST /v1/events","body":[{"path":"$.s","equals":1}]}"#)
         #expect(typed.nearMisses.first?.failed == [#"body $.s = 1 (was "1", a string)"#])
-        try await app.asyncShutdown()
     }
 
     @Test("String operators, with and without ignoreCase")
     func stringOperators() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"currency":"EUR","email":"Ann@Example.test"}"#)
         #expect(try await holds(app, #"{"path":"$.currency","in":["USD","EUR"]}"#))
         #expect(try await !holds(app, #"{"path":"$.currency","in":["usd","eur"]}"#))
@@ -142,24 +146,24 @@ struct RequestQueryBodyTests {
         #expect(try await holds(app, #"{"path":"$.email","matchesRegex":"@Example\\.test$"}"#))
         #expect(try await !holds(app, #"{"path":"$.email","matchesRegex":"^ann"}"#))
         #expect(try await holds(app, #"{"path":"$.email","matchesRegex":"^ann","ignoreCase":true}"#))
-        try await app.asyncShutdown()
     }
 
     @Test("Ordering compares numbers with numbers and strings with strings, never across types")
     func ordering() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"qty":3,"date":"2026-11-29","code":"5"}"#)
         #expect(try await holds(app, #"{"path":"$.qty","gt":2}"#))
         #expect(try await holds(app, #"{"path":"$.qty","gte":3,"lte":3.0}"#))
         #expect(try await !holds(app, #"{"path":"$.qty","lt":3}"#))
         #expect(try await holds(app, #"{"path":"$.date","gt":"2026-11-01","lt":"2026-12-01"}"#))
         #expect(try await !holds(app, #"{"path":"$.code","gt":1}"#))
-        try await app.asyncShutdown()
     }
 
     @Test("type and length")
     func typeAndLength() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"a":1.0,"b":1.5,"s":"héllo","l":[1,2,3],"o":{"x":1,"y":2},"z":null}"#)
         #expect(try await holds(app, #"{"path":"$.a","type":"integer"}"#))
         #expect(try await !holds(app, #"{"path":"$.b","type":"integer"}"#))
@@ -168,12 +172,12 @@ struct RequestQueryBodyTests {
         #expect(try await holds(app, #"{"path":"$.s","length":5}"#))
         #expect(try await holds(app, #"{"path":"$.l","length":3}"#))
         #expect(try await holds(app, #"{"path":"$.o","length":2,"type":"object"}"#))
-        try await app.asyncShutdown()
     }
 
     @Test("Quantifiers: any, all (false when nothing is selected), none (true when nothing is selected)")
     func quantifiers() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"items":[{"sku":"A1","qty":1},{"sku":"B2","qty":0}],"empty":[]}"#)
         #expect(try await holds(app, #"{"path":"$.items[*].qty","equals":0}"#))
         #expect(try await !holds(app, #"{"path":"$.items[*].qty","gt":0,"quantifier":"all"}"#))
@@ -188,12 +192,12 @@ struct RequestQueryBodyTests {
             app, #"{"endpoint":"POST /v1/events","body":[{"path":"$.items[*].sku","equals":"A1","quantifier":"none"}]}"#
         )
         #expect(none.nearMisses.first?.failed == [#"body no $.items[*].sku = "A1" (matched at $.items[0].sku)"#])
-        try await app.asyncShutdown()
     }
 
     @Test("present: a bare path is present, present false means nothing is selected, and a null member is present")
     func presence() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"debug":null,"a":1}"#)
         #expect(try await holds(app, #"{"path":"$.a"}"#))
         #expect(try await holds(app, #"{"path":"$.debug","present":true}"#))
@@ -203,7 +207,6 @@ struct RequestQueryBodyTests {
         #expect(found.nearMisses.first?.failed == ["no body $.debug (found null)"])
         let nothing = try await verdict(app, #"{"endpoint":"POST /v1/events","body":[{"path":"$.b","equals":1}]}"#)
         #expect(nothing.nearMisses.first?.failed == ["body $.b = 1 (path selected nothing)"])
-        try await app.asyncShutdown()
     }
 
     // MARK: - Rows
@@ -211,7 +214,8 @@ struct RequestQueryBodyTests {
     @Test("Rows without a JSON body fail every path condition, including present false")
     func rowsWithoutJSON() async throws {
         let (app, _) = try await makeApp()
-        try await app.testing().test(.POST, "/v1/events") { _ async in }
+        defer { await app.shutdownAfterTest() }
+        try await app.test(.post, "/v1/events") { _ async in }
         try await send(app, "not json", contentType: "text/plain; charset=utf-8")
         try await send(app, bytes: [0xFF, 0xFE, 0x00])
         let result = try await verdict(
@@ -223,23 +227,23 @@ struct RequestQueryBodyTests {
                 ["no body $.x (body is not JSON: unexpected character at byte 0 (Content-Type: text/plain))"],
                 ["no body $.x (body is binary (3 bytes))"],
             ])
-        try await app.asyncShutdown()
     }
 
     @Test("Any complete UTF-8 body that parses as JSON qualifies, whatever its Content-Type, BOM included")
     func contentTypeDoesNotGate() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"type":"purchase"}"#, contentType: "application/x-www-form-urlencoded")
         try await send(app, "\u{FEFF}" + #"{"type":"purchase"}"#, contentType: "text/plain")
         let result = try await verdict(
             app, #"{"endpoint":"POST /v1/events","times":2,"body":[{"path":"$.type","equals":"purchase"}]}"#)
         #expect(result.ok)
-        try await app.asyncShutdown()
     }
 
     @Test("A truncated body is undecided: an exact times check fails, while one definite match still passes")
     func truncatedRows() async throws {
         let (app, _) = try await makeApp(captureLimit: 24, captureRequestHeaders: true)
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"type":"purchase","padding":"xxxxxxxxxxxxxxxx"}"#)
         let exact = try await verdict(
             app, #"{"endpoint":"POST /v1/events","times":0,"body":[{"path":"$.type","equals":"purchase"}]}"#)
@@ -266,12 +270,12 @@ struct RequestQueryBodyTests {
         #expect(header.ok)
         #expect(header.undecided.isEmpty)
         #expect(header.nearMisses.count == 2)
-        try await app.asyncShutdown()
     }
 
     @Test("Body conditions combine with scope sessionless")
     func sessionless() async throws {
         let (app, store) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         let id = try await store.createRuntimeSession()
         try await send(app, #"{"type":"purchase"}"#)
         try await send(app, #"{"type":"purchase"}"#, headers: ["X-Mock-Session": id])
@@ -279,7 +283,6 @@ struct RequestQueryBodyTests {
             app, #"{"scope":"sessionless","times":1,"body":[{"path":"$.type","equals":"purchase"}]}"#,
             headers: ["X-Mock-Session": id])
         #expect(answer.result?.ok == true)
-        try await app.asyncShutdown()
     }
 
     // MARK: - Credentials
@@ -287,6 +290,7 @@ struct RequestQueryBodyTests {
     @Test("Credential members are redacted at capture, matched by fingerprint and never compared or echoed")
     func credentials() async throws {
         let (app, store) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"user":"ann","password":"hunter2","refreshToken":"rt-1"}"#, path: "/v1/login")
         let row = try #require(await store.recentRequests().first?.requestBody)
         #expect(row.value == #"{"user":"ann","password":"[redacted]","refreshToken":"[redacted]"}"#)
@@ -329,12 +333,12 @@ struct RequestQueryBodyTests {
         #expect(user.ok)
         let existence = try await ask(app, #"{"endpoint":"POST /v1/login","body":[{"path":"$[?@.password]"}]}"#)
         #expect(existence.status == .ok, "\(existence.error ?? "")")
-        try await app.asyncShutdown()
     }
 
     @Test("A credential object keeps its structure: each scalar inside it is redacted and fingerprinted")
     func credentialObjects() async throws {
         let (app, store) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"token":{"value":"abc","ttl":60},"items":[{"id":5}]}"#, path: "/v1/login")
         let row = try #require(await store.recentRequests().first?.requestBody)
         #expect(row.value == #"{"token":{"value":"[redacted]","ttl":"[redacted]"},"items":[{"id":5}]}"#)
@@ -354,12 +358,12 @@ struct RequestQueryBodyTests {
         let descendant = try await verdict(
             app, #"{"endpoint":"POST /v1/login","times":1,"body":[{"path":"$..[?@.id == 5]"}]}"#)
         #expect(descendant.ok)
-        try await app.asyncShutdown()
     }
 
     @Test("An exempt name is stored and compared normally; a JWT under an unlisted name is redacted")
     func exemptionsAndJWTs() async throws {
         let (app, store) = try await makeApp(credentialNames: CredentialNames(exceptQueryParameters: ["password"]))
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"password":"hunter2","note":"\#(Self.jwt)","list":["\#(Self.jwt)"]}"#, path: "/v1/login")
         let row = try #require(await store.recentRequests().first?.requestBody)
         #expect(row.value == #"{"password":"hunter2","note":"[redacted]","list":["[redacted]"]}"#)
@@ -372,7 +376,6 @@ struct RequestQueryBodyTests {
             #"{"endpoint":"POST /v1/login","body":[{"path":"$.note","fingerprintOf":"wrong"},{"path":"$.list","length":2}]}"#
         )
         #expect(note.nearMisses.first?.failed.last == "body $.list has length 2 (was an array of 1 element(s))")
-        try await app.asyncShutdown()
     }
 
     // MARK: - Refusals
@@ -380,10 +383,10 @@ struct RequestQueryBodyTests {
     @Test("Body conditions need body capture")
     func captureOff() async throws {
         let (app, _) = try await makeApp(captureLimit: 0)
+        defer { await app.shutdownAfterTest() }
         #expect(
             try await refusal(app, #"{"body":[{"path":"$.type"}]}"#, status: .conflict)
                 == "Body predicates need the server to run with --capture-request-bodies <bytes>")
-        try await app.asyncShutdown()
     }
 
     @Test(
@@ -412,13 +415,14 @@ struct RequestQueryBodyTests {
         ])
     func refusals(condition: String, message: String) async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         #expect(try await refusal(app, #"{"body":[\#(condition)]}"#) == message)
-        try await app.asyncShutdown()
     }
 
     @Test("A regex that does not compile, too many conditions and an overlong path are refused")
     func limits() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         #expect(
             try await refusal(app, #"{"body":[{"path":"$.a","matchesRegex":"([a-z"}]}"#)
                 .hasPrefix("body[0].matchesRegex '([a-z': "))
@@ -429,12 +433,12 @@ struct RequestQueryBodyTests {
         #expect(
             try await refusal(app, #"{"body":[{"path":"\#(long)"}]}"#)
                 == "body[0]: path and matchesRegex are limited to 1024 characters")
-        try await app.asyncShutdown()
     }
 
     @Test("Unknown fields are refused at the top level and inside header and query predicates")
     func strictFields() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         #expect(
             try await refusal(app, #"{"endpont":"POST /v1/events"}"#)
                 == "unknown field 'endpont'. Did you mean 'endpoint'?")
@@ -443,7 +447,6 @@ struct RequestQueryBodyTests {
                 == "headers[0]: unknown field 'equal'. Did you mean 'equals'?")
         #expect(
             try await refusal(app, #"{"query":[{"name":"a","colour":"b"}]}"#) == "query[0]: unknown field 'colour'")
-        try await app.asyncShutdown()
     }
 
     @Test("Every field of a query, as encoded, is a known field")
@@ -544,12 +547,13 @@ struct RequestQueryBodyTests {
     @Test("A query is read as JSON whatever its Content-Type, and a repeated field is refused")
     func queryParsing() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"type":"view"}"#)
-        var status: HTTPStatus = .ok
+        var status: HTTPResponse.Status = .ok
         var result: RequestQueryResult?
-        try await app.testing().test(
-            .POST, "/_admin/requests/query", headers: ["Content-Type": "application/x-www-form-urlencoded"],
-            body: ByteBuffer(string: #"{"endpoint":"POST /v1/events","body":[{"path":"$.type","equals":"purchase"}]}"#)
+        try await app.test(
+            .post, "/_admin/requests/query", headers: ["Content-Type": "application/x-www-form-urlencoded"],
+            body: Data(string: #"{"endpoint":"POST /v1/events","body":[{"path":"$.type","equals":"purchase"}]}"#)
         ) { res async in
             status = res.status
             result = try? res.content.decode(RequestQueryResult.self)
@@ -562,7 +566,6 @@ struct RequestQueryBodyTests {
         let deep = String(repeating: "[", count: 70) + String(repeating: "]", count: 70)
         #expect(
             try await refusal(app, #"{"times":0,"bogus":\#(deep)}"#).hasPrefix("A request query must be a JSON object"))
-        try await app.asyncShutdown()
     }
 
     @Test(
@@ -580,21 +583,22 @@ struct RequestQueryBodyTests {
         ])
     func operandTypes(condition: String, message: String) async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         #expect(try await refusal(app, #"{"body":[\#(condition)]}"#) == message)
-        try await app.asyncShutdown()
     }
 
     @Test("Short unknown names get no far-fetched suggestion")
     func shortSuggestions() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         #expect(try await refusal(app, #"{"body":[{"path":"$.a","ne":1}]}"#) == "body[0]: unknown field 'ne'")
         #expect(try await refusal(app, #"{"body":[{"path":"$.a","not":1}]}"#) == "body[0]: unknown field 'not'")
-        try await app.asyncShutdown()
     }
 
     @Test("A catastrophic regex stops at the time limit instead of stalling the server")
     func regexTimeLimit() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"s":"\#(String(repeating: "a", count: 40))!"}"#)
         let started = ContinuousClock.now
         let answer = try await ask(
@@ -621,24 +625,24 @@ struct RequestQueryBodyTests {
                     == "body[0].matchesRegex '^(a|aa)+$' took longer than the server allows on the recorded bodies; use a simpler pattern"
             )
         }
-        try await app.asyncShutdown()
     }
 
     @Test("A pattern that repeats an ambiguous group is refused before any body is searched")
     func ambiguousRepetitionRefused() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         #expect(
             try await refusal(app, #"{"endpoint":"POST /v1/events","body":[{"path":"$.s","matchesRegex":"^(a+)+$"}]}"#)
                 == "body[0].matchesRegex '^(a+)+$': (a+)+ repeats a group that can match the same text in many ways, "
                 + "so the search can take exponential time; give each pass a part the rest of it cannot match, such as "
                 + "a separator, or make the inner quantifier possessive (a++)"
         )
-        try await app.asyncShutdown()
     }
 
     @Test("JSON over the server's limits is withheld at capture and undecided in queries")
     func withheldBodies() async throws {
         let (app, store) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         let deep = String(repeating: "[", count: 70) + String(repeating: "]", count: 70)
         try await send(app, #"{"password":"hunter2","type":"purchase","d":\#(deep)}"#)
         let row = try #require(await store.recentRequests().first?.requestBody)
@@ -652,7 +656,6 @@ struct RequestQueryBodyTests {
                 "body not stored: JSON this server cannot read: nesting deeper than 64 levels"
             ])
         #expect(!result.message.contains("raise serve --capture-request-bodies"))
-        try await app.asyncShutdown()
     }
 
     @Test("A repeated member name cannot hide a credential from redaction")
@@ -667,10 +670,12 @@ struct RequestQueryBodyTests {
     @Test("null and booleans under credential names are kept; numbers are redacted and fingerprinted")
     func scalarKinds() async throws {
         let (app, store) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"refresh_token":null,"password":false,"pin":1234}"#, path: "/v1/login")
         let row = try #require(await store.recentRequests().first?.requestBody)
         #expect(row.value == #"{"refresh_token":null,"password":false,"pin":1234}"#)
         let (pinApp, pinStore) = try await makeApp(credentialNames: CredentialNames(extraQueryParameters: ["pin"]))
+        defer { await pinApp.shutdownAfterTest() }
         try await send(pinApp, #"{"pin":1234}"#, path: "/v1/login")
         #expect(await pinStore.recentRequests().first?.requestBody?.value == #"{"pin":"[redacted]"}"#)
         let pin = try await verdict(
@@ -679,8 +684,6 @@ struct RequestQueryBodyTests {
         let logout = try await verdict(
             app, #"{"endpoint":"POST /v1/login","times":1,"body":[{"path":"$.refresh_token","equals":null}]}"#)
         #expect(logout.ok)
-        try await app.asyncShutdown()
-        try await pinApp.asyncShutdown()
     }
 
     @Test(
@@ -739,12 +742,12 @@ struct RequestQueryBodyTests {
     @Test("When redaction grows a body past the limit, the reason says so")
     func redactionGrowsBody() async throws {
         let (app, _) = try await makeApp(captureLimit: 32)
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"token":"a","pad":"xxxxxxxx"}"#)
         let result = try await verdict(
             app, #"{"endpoint":"POST /v1/events","times":0,"body":[{"path":"$.pad","present":true}]}"#)
         #expect(result.undecided.map(\.reason) == ["body truncated: 32 of 39 bytes captured after redaction"])
         #expect(result.message.contains("at least 39 bytes"))
-        try await app.asyncShutdown()
     }
 
     @Test("A long media type is cut")
@@ -771,6 +774,7 @@ struct RequestQueryBodyTests {
     @Test("A body that was not JSON as sent is not evaluated as JSON after scrubbing")
     func scrubbedTextIsNotJSON() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, "{\"password\": \"ab\tcd\", \"other\": \"x\"}")
         let result = try await verdict(
             app, #"{"endpoint":"POST /v1/events","body":[{"path":"$.*","equals":"[redacted]"}]}"#)
@@ -778,12 +782,12 @@ struct RequestQueryBodyTests {
         #expect(
             result.nearMisses.first?.failed.first?.hasSuffix("(body is not JSON (Content-Type: application/json))")
                 == true)
-        try await app.asyncShutdown()
     }
 
     @Test("Comparisons a redacted value's type already decides are answered, not refused")
     func typeDecidesRedacted() async throws {
         let (app, _) = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await send(app, #"{"refresh_token":null}"#, path: "/v1/login")
         try await send(app, #"{"refresh_token":"rt-1"}"#, path: "/v1/login")
         let nulls = try await verdict(
@@ -796,15 +800,14 @@ struct RequestQueryBodyTests {
             try await refusal(
                 app, #"{"endpoint":"POST /v1/login","body":[{"path":"$.refresh_token","type":"string"}]}"#
             ).hasPrefix("body[0]: $.refresh_token holds a redacted credential"))
-        try await app.asyncShutdown()
     }
 
     @Test("An empty query body is refused")
     func emptyQuery() async throws {
         let (app, _) = try await makeApp()
-        var status: HTTPStatus = .ok
-        try await app.testing().test(.POST, "/_admin/requests/query") { res async in status = res.status }
+        defer { await app.shutdownAfterTest() }
+        var status: HTTPResponse.Status = .ok
+        try await app.test(.post, "/_admin/requests/query") { res async in status = res.status }
         #expect(status == .badRequest)
-        try await app.asyncShutdown()
     }
 }

@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqCore
 @testable import MoqRuntime
@@ -100,13 +101,13 @@ struct AdminTests {
             )
         )
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/_admin/endpoints") { res async in
+        try await app.test(.get, "/_admin/endpoints") { res async in
             #expect(res.status == .unauthorized)
         }
 
-        try await app.testing().test(.GET, "/_admin/endpoints", headers: ["Authorization": "Bearer admin-token"]) {
+        try await app.test(.get, "/_admin/endpoints", headers: ["Authorization": "Bearer admin-token"]) {
             res async in
             #expect(res.status == .ok)
         }
@@ -138,9 +139,9 @@ struct AdminTests {
         await store.register(makeEndpoint(method: .post, path: "/pets", variants: ["default"]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/_admin/endpoints") { res async in
+        try await app.test(.get, "/_admin/endpoints") { res async in
             #expect(res.status == .ok)
             let items = try? res.content.decode([EndpointListItem].self)
             #expect(items?.count == 2)
@@ -156,9 +157,9 @@ struct AdminTests {
         await store.register(makeEndpoint(method: .get, path: "/pets", variants: ["default", "error-500"]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/_admin/endpoints/GET/pets") { res async in
+        try await app.test(.get, "/_admin/endpoints/GET/pets") { res async in
             #expect(res.status == .ok)
             let detail = try? res.content.decode(EndpointDetail.self)
             #expect(detail?.method == "GET")
@@ -172,9 +173,9 @@ struct AdminTests {
     func getEndpointNotFound() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/_admin/endpoints/GET/nonexistent") { res async in
+        try await app.test(.get, "/_admin/endpoints/GET/nonexistent") { res async in
             #expect(res.status == .notFound)
         }
     }
@@ -185,11 +186,11 @@ struct AdminTests {
         await store.register(makeEndpoint(method: .post, path: "/pets"))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/_admin/endpoints/GET/pets") { res async in
+        try await app.test(.get, "/_admin/endpoints/GET/pets") { res async in
             #expect(res.status == .notFound)
-            let body = String(buffer: res.body)
+            let body = res.body.string
             #expect(body.contains("POST"))
         }
     }
@@ -200,10 +201,10 @@ struct AdminTests {
         await store.register(makeEndpoint(method: .get, path: "/pets", variants: ["default", "error-500"]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .PUT, "/_admin/endpoints/GET/pets/variant",
+        try await app.test(
+            .put, "/_admin/endpoints/GET/pets/variant",
             beforeRequest: { req async throws in
                 try req.content.encode(SetVariantRequest(variant: "error-500"))
             }
@@ -227,10 +228,10 @@ struct AdminTests {
         await store.register(makeEndpoint(method: .get, path: "/v1/items/42/", variants: ["default", "error-500"]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .PUT, "/_admin/endpoints/GET/v1/items/42/variant",
+        try await app.test(
+            .put, "/_admin/endpoints/GET/v1/items/42/variant",
             beforeRequest: { req async throws in
                 try req.content.encode(SetVariantRequest(variant: "error-500"))
             }
@@ -250,10 +251,10 @@ struct AdminTests {
         await store.register(makeEndpoint(method: .get, path: "/pets", variants: ["default"]))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .PUT, "/_admin/endpoints/GET/pets/variant",
+        try await app.test(
+            .put, "/_admin/endpoints/GET/pets/variant",
             beforeRequest: { req async throws in
                 try req.content.encode(SetVariantRequest(variant: "nonexistent"))
             }
@@ -269,9 +270,9 @@ struct AdminTests {
         await store.setVariantOverride(for: "GET /pets", variant: "error-500")
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.DELETE, "/_admin/endpoints/GET/pets/variant") { res async in
+        try await app.test(.delete, "/_admin/endpoints/GET/pets/variant") { res async in
             #expect(res.status == .ok)
         }
 
@@ -288,20 +289,20 @@ struct AdminTests {
             admin: .init(apiKeyHeader: "X-Admin-Key", apiKey: "secret-key")
         )
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         // Without key
-        try await app.testing().test(.GET, "/_admin/endpoints") { res async in
+        try await app.test(.get, "/_admin/endpoints") { res async in
             #expect(res.status == .unauthorized)
         }
 
         // With correct key
-        try await app.testing().test(.GET, "/_admin/endpoints", headers: ["X-Admin-Key": "secret-key"]) { res async in
+        try await app.test(.get, "/_admin/endpoints", headers: ["X-Admin-Key": "secret-key"]) { res async in
             #expect(res.status == .ok)
         }
 
         // With wrong key
-        try await app.testing().test(.GET, "/_admin/endpoints", headers: ["X-Admin-Key": "wrong-key"]) { res async in
+        try await app.test(.get, "/_admin/endpoints", headers: ["X-Admin-Key": "wrong-key"]) { res async in
             #expect(res.status == .unauthorized)
         }
     }
@@ -317,9 +318,9 @@ struct AdminTests {
         await store.register(endpoint)
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/_admin/endpoints/GET/secure") { res async in
+        try await app.test(.get, "/_admin/endpoints/GET/secure") { res async in
             #expect(res.status == .ok)
             let detail = try? res.content.decode(EndpointDetail.self)
             #expect(detail?.authRequirement == "oauth2(read, write)")
@@ -334,9 +335,9 @@ struct AdminTests {
         await store.register(makeEndpoint(method: .delete, path: "/beta"))
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/_admin/endpoints") { res async in
+        try await app.test(.get, "/_admin/endpoints") { res async in
             let items = try? res.content.decode([EndpointListItem].self)
             #expect(items?.count == 3)
             #expect(items?[0].method == "DELETE")
@@ -352,9 +353,9 @@ struct AdminTests {
         await store.setVariantOverride(for: "GET /pets", variant: "error-500")
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/_admin/endpoints") { res async in
+        try await app.test(.get, "/_admin/endpoints") { res async in
             let items = try? res.content.decode([EndpointListItem].self)
             #expect(items?.first?.activeVariant == "error-500")
         }
@@ -366,9 +367,9 @@ struct AdminTests {
         await store.register(makeEndpoint(method: .get, path: "/pets"))
 
         let app = try await buildApp(store: store, config: nil)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/_admin/endpoints") { res async in
+        try await app.test(.get, "/_admin/endpoints") { res async in
             #expect(res.status == .ok)
         }
     }

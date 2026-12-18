@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqCore
 @testable import MoqRuntime
@@ -35,9 +36,9 @@ struct AuthValidationTests {
             makeTestEndpoint(method: .get, path: "/secured", auth: .oauth2(scopes: ["read"]))
         ])
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/secured") { res async in
+        try await app.test(.get, "/secured") { res async in
             #expect(res.status == .unauthorized)
             let wwwAuth = res.headers.first(name: "WWW-Authenticate")
             #expect(wwwAuth != nil)
@@ -52,9 +53,9 @@ struct AuthValidationTests {
             makeTestEndpoint(method: .get, path: "/secured", auth: .oauth2(scopes: ["read"]))
         ])
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/secured", headers: ["Authorization": "Bearer valid-oauth-token"]) {
+        try await app.test(.get, "/secured", headers: ["Authorization": "Bearer valid-oauth-token"]) {
             res async in
             #expect(res.status == .ok)
         }
@@ -66,9 +67,9 @@ struct AuthValidationTests {
             makeTestEndpoint(method: .get, path: "/secured", auth: .oauth2(scopes: []))
         ])
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/secured", headers: ["Authorization": "Bearer wrong-token"]) { res async in
+        try await app.test(.get, "/secured", headers: ["Authorization": "Bearer wrong-token"]) { res async in
             #expect(res.status == .unauthorized)
             let wwwAuth = res.headers.first(name: "WWW-Authenticate")
             #expect(wwwAuth?.contains("invalid_token") == true)
@@ -81,9 +82,9 @@ struct AuthValidationTests {
             makeTestEndpoint(method: .get, path: "/secured-scope", auth: .oauth2(scopes: ["admin"]))
         ])
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/secured-scope", headers: ["Authorization": "Bearer valid-oauth-token"]) {
+        try await app.test(.get, "/secured-scope", headers: ["Authorization": "Bearer valid-oauth-token"]) {
             res async in
             #expect(res.status == .forbidden)
             let wwwAuth = res.headers.first(name: "WWW-Authenticate")
@@ -99,9 +100,9 @@ struct AuthValidationTests {
             makeTestEndpoint(method: .get, path: "/bearer", auth: .bearer)
         ])
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/bearer") { res async in
+        try await app.test(.get, "/bearer") { res async in
             #expect(res.status == .unauthorized)
             let wwwAuth = res.headers.first(name: "WWW-Authenticate")
             #expect(wwwAuth == "Bearer realm=\"mock-server\"")
@@ -116,9 +117,9 @@ struct AuthValidationTests {
             makeTestEndpoint(method: .get, path: "/basic", auth: .basic)
         ])
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/basic") { res async in
+        try await app.test(.get, "/basic") { res async in
             #expect(res.status == .unauthorized)
             let wwwAuth = res.headers.first(name: "WWW-Authenticate")
             #expect(wwwAuth == "Basic realm=\"mock-server\"")
@@ -131,10 +132,10 @@ struct AuthValidationTests {
             makeTestEndpoint(method: .get, path: "/basic", auth: .basic)
         ])
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         let creds = Data("admin:pass".utf8).base64EncodedString()
-        try await app.testing().test(.GET, "/basic", headers: ["Authorization": "Basic \(creds)"]) { res async in
+        try await app.test(.get, "/basic", headers: ["Authorization": "Basic \(creds)"]) { res async in
             #expect(res.status == .ok)
         }
     }
@@ -152,9 +153,9 @@ struct AuthValidationTests {
             )
         ])
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/validate-query") { res async in
+        try await app.test(.get, "/validate-query") { res async in
             #expect(res.status == .badRequest)
             #expect(res.body.string.contains("missing_required_query_param"))
         }
@@ -171,9 +172,9 @@ struct AuthValidationTests {
             )
         ])
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/validate-header") { res async in
+        try await app.test(.get, "/validate-header") { res async in
             #expect(res.status == .badRequest)
             #expect(res.body.string.contains("missing_required_header"))
         }
@@ -191,17 +192,17 @@ struct AuthValidationTests {
             )
         ])
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.POST, "/validate-body") { res async in
+        try await app.test(.post, "/validate-body") { res async in
             #expect(res.status == .badRequest)
         }
 
-        try await app.testing().test(
-            .POST,
+        try await app.test(
+            .post,
             "/validate-body",
             headers: ["Content-Type": "text/plain"],
-            body: ByteBuffer(string: "x")
+            body: Data(string: "x")
         ) { res async in
             #expect(res.status == .unsupportedMediaType)
         }
@@ -213,12 +214,12 @@ struct AuthValidationTests {
     func tokenClientCredentials() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST, "/_auth/token",
+        try await app.test(
+            .post, "/_auth/token",
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
-            body: ByteBuffer(string: "grant_type=client_credentials&client_id=client1&client_secret=secret1")
+            body: Data(string: "grant_type=client_credentials&client_id=client1&client_secret=secret1")
         ) { res async in
             #expect(res.status == .ok)
             let body = res.body.string
@@ -233,12 +234,12 @@ struct AuthValidationTests {
     func tokenRejectsInvalidClient() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST, "/_auth/token",
+        try await app.test(
+            .post, "/_auth/token",
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
-            body: ByteBuffer(string: "grant_type=client_credentials&client_id=wrong&client_secret=wrong")
+            body: Data(string: "grant_type=client_credentials&client_id=wrong&client_secret=wrong")
         ) { res async in
             #expect(res.status == .badRequest)
             let body = res.body.string
@@ -249,13 +250,13 @@ struct AuthValidationTests {
     @Test("Token endpoint requires client credentials even without configured clients")
     func tokenRequiresClientCredentials() async throws {
         let app = try await buildApp(store: InMemoryMockStore())
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST,
+        try await app.test(
+            .post,
             "/_auth/token",
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
-            body: ByteBuffer(string: "grant_type=client_credentials")
+            body: Data(string: "grant_type=client_credentials")
         ) { res async in
             #expect(res.status == .badRequest)
             #expect(res.body.string.contains("invalid_client"))
@@ -266,12 +267,12 @@ struct AuthValidationTests {
     func tokenPasswordGrant() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST, "/_auth/token",
+        try await app.test(
+            .post, "/_auth/token",
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
-            body: ByteBuffer(string: "grant_type=password&username=admin&password=pass")
+            body: Data(string: "grant_type=password&username=admin&password=pass")
         ) { res async in
             #expect(res.status == .ok)
             let body = res.body.string
@@ -283,12 +284,12 @@ struct AuthValidationTests {
     func tokenAuthCodeGrant() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST, "/_auth/token",
+        try await app.test(
+            .post, "/_auth/token",
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
-            body: ByteBuffer(
+            body: Data(
                 string: "grant_type=authorization_code&code=any-code&redirect_uri=http://localhost/callback")
         ) { res async in
             #expect(res.status == .ok)
@@ -301,12 +302,12 @@ struct AuthValidationTests {
     func tokenRejectsMissingGrantType() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST, "/_auth/token",
+        try await app.test(
+            .post, "/_auth/token",
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
-            body: ByteBuffer(string: "client_id=client1&client_secret=secret1")
+            body: Data(string: "client_id=client1&client_secret=secret1")
         ) { res async in
             #expect(res.status == .badRequest)
             #expect(res.body.string.contains("unsupported_grant_type"))
@@ -318,12 +319,12 @@ struct AuthValidationTests {
     func tokenRejectsUnsupportedGrantType() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST, "/_auth/token",
+        try await app.test(
+            .post, "/_auth/token",
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
-            body: ByteBuffer(string: "grant_type=device_code")
+            body: Data(string: "grant_type=device_code")
         ) { res async in
             #expect(res.status == .badRequest)
             #expect(res.body.string.contains("unsupported_grant_type"))
@@ -335,16 +336,16 @@ struct AuthValidationTests {
     func tokenClientCredentialsFromBasicHeader() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         let creds = Data("client1:secret1".utf8).base64EncodedString()
-        try await app.testing().test(
-            .POST, "/_auth/token",
+        try await app.test(
+            .post, "/_auth/token",
             headers: [
                 "Content-Type": "application/x-www-form-urlencoded",
                 "Authorization": "Basic \(creds)",
             ],
-            body: ByteBuffer(string: "grant_type=client_credentials&scope=read")
+            body: Data(string: "grant_type=client_credentials&scope=read")
         ) { res async in
             #expect(res.status == .ok)
             let body = res.body.string
@@ -371,12 +372,12 @@ struct AuthValidationTests {
 
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: scopedConfig)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST, "/_auth/token",
+        try await app.test(
+            .post, "/_auth/token",
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
-            body: ByteBuffer(
+            body: Data(
                 string: "grant_type=client_credentials&client_id=client1&client_secret=secret1&scope=admin%20read")
         ) { res async in
             #expect(res.status == .ok)
@@ -390,12 +391,12 @@ struct AuthValidationTests {
     func tokenRejectsInvalidPasswordGrant() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST, "/_auth/token",
+        try await app.test(
+            .post, "/_auth/token",
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
-            body: ByteBuffer(string: "grant_type=password&username=admin&password=wrong")
+            body: Data(string: "grant_type=password&username=admin&password=wrong")
         ) { res async in
             #expect(res.status == .badRequest)
             #expect(res.body.string.contains("invalid_grant"))
@@ -406,12 +407,12 @@ struct AuthValidationTests {
     func tokenRejectsMissingAuthorizationCode() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST, "/_auth/token",
+        try await app.test(
+            .post, "/_auth/token",
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
-            body: ByteBuffer(string: "grant_type=authorization_code")
+            body: Data(string: "grant_type=authorization_code")
         ) { res async in
             #expect(res.status == .badRequest)
             #expect(res.body.string.contains("invalid_grant"))
@@ -423,12 +424,12 @@ struct AuthValidationTests {
     func tokenRefreshTokenGrant() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .POST, "/_auth/token",
+        try await app.test(
+            .post, "/_auth/token",
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
-            body: ByteBuffer(string: "grant_type=refresh_token&refresh_token=mock-refresh")
+            body: Data(string: "grant_type=refresh_token&refresh_token=mock-refresh")
         ) { res async in
             #expect(res.status == .ok)
             let body = res.body.string
@@ -441,10 +442,10 @@ struct AuthValidationTests {
     func authorizeRedirects() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .GET,
+        try await app.test(
+            .get,
             "/_auth/authorize?response_type=code&redirect_uri=http://example.com/cb&state=xyz"
         ) {
             res async in
@@ -460,9 +461,9 @@ struct AuthValidationTests {
     func authorizeRequiresFields() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/_auth/authorize") { res async in
+        try await app.test(.get, "/_auth/authorize") { res async in
             #expect(res.status == .badRequest)
             #expect(res.body.string.contains("unsupported_response_type"))
         }
@@ -471,10 +472,10 @@ struct AuthValidationTests {
     @Test("Authorize endpoint rejects unconfigured redirect URI")
     func authorizeRejectsUnconfiguredRedirect() async throws {
         let app = try await buildApp(store: InMemoryMockStore(), config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .GET,
+        try await app.test(
+            .get,
             "/_auth/authorize?response_type=code&redirect_uri=https://attacker.example/callback"
         ) { res async in
             #expect(res.status == .badRequest)

@@ -1,4 +1,5 @@
 import Foundation
+import HTTPTypes
 import Logging
 import MoqAddonKit
 import MoqCore
@@ -18,6 +19,8 @@ public struct MockHandler: Sendable {
     let requireSession: Bool
     /// Maximum request-body bytes recorded in history; `0` records none.
     let requestBodyCaptureLimit: Int
+    /// `host:port` the server binds, used for `{{baseURL}}` when a request names no host.
+    let fallbackAuthority: String
     /// When true, history records request headers, with credential values redacted.
     let captureRequestHeaders: Bool
     /// When true, history records query parameters, with credential values redacted.
@@ -33,6 +36,7 @@ public struct MockHandler: Sendable {
         addons: ActiveAddons = .none,
         requireSession: Bool = false,
         requestBodyCaptureLimit: Int = 0,
+        fallbackAuthority: String = "127.0.0.1:8080",
         captureRequestHeaders: Bool = false,
         captureRequestQuery: Bool = false,
         credentialNames: RuntimeCredentialNames = RuntimeCredentialNames()
@@ -44,6 +48,7 @@ public struct MockHandler: Sendable {
         self.addons = addons
         self.requireSession = requireSession
         self.requestBodyCaptureLimit = max(0, requestBodyCaptureLimit)
+        self.fallbackAuthority = fallbackAuthority
         self.captureRequestHeaders = captureRequestHeaders
         self.captureRequestQuery = captureRequestQuery
         self.credentialNames = credentialNames
@@ -69,7 +74,7 @@ public struct MockHandler: Sendable {
         )
         return Response(
             status: .methodNotAllowed,
-            headers: ["Content-Type": "application/json", "Allow": allow],
+            headers: [.contentType: "application/json", .allow: allow],
             body: .init(data: errorResponse.jsonData())
         )
     }
@@ -79,7 +84,7 @@ public struct MockHandler: Sendable {
     private func unknownSession(req: Request, id: String, endpoint: String?) async -> Abort {
         logger.warning("Rejected \(req.method) \(req.url.path): unknown X-Mock-Session")
         if let root = store as? InMemoryMockStore {
-            let facts = await addonFacts(for: req)
+            let facts = await requestFacts(for: req).addons
             await root.recordRequest(
                 RequestTrace(
                     id: UUID().uuidString, timestamp: Date().timeIntervalSince1970,
@@ -98,7 +103,7 @@ public struct MockHandler: Sendable {
     private func recordUnmatched(req: Request, status: Int, reason: String) async throws {
         guard let root = store as? InMemoryMockStore else { return }
         let runtime: InMemoryMockStore
-        if let id = req.headers.first(name: "X-Mock-Session") {
+        if let id = req.headers.first(name: .xMockSession) {
             guard let session = await root.runtimeSession(id) else {
                 throw await unknownSession(req: req, id: id, endpoint: nil)
             }
@@ -106,13 +111,13 @@ public struct MockHandler: Sendable {
         } else {
             runtime = root
         }
-        let facts = await addonFacts(for: req)
+        let facts = await requestFacts(for: req)
         await runtime.recordRequest(
             RequestTrace(
                 id: UUID().uuidString, timestamp: Date().timeIntervalSince1970,
                 method: req.method.rawValue, path: req.url.path, endpoint: nil, status: status,
                 variant: nil, reason: reason, callNumber: nil,
-                addons: traceAnnotations(facts), requestBody: capturedBody(req),
+                addons: traceAnnotations(facts.addons), requestBody: capturedBody(req),
                 requestHeaders: capturedHeaders(req), requestQuery: capturedQuery(req)))
     }
 
@@ -120,10 +125,10 @@ public struct MockHandler: Sendable {
     /// and mutate global state shared by every test. Reject it (428) and record it in the global
     /// history so the offending call is visible via `GET /_admin/requests` without a session.
     private func missingSessionResponse(req: Request) async -> Response? {
-        guard requireSession, req.headers.first(name: "X-Mock-Session") == nil else { return nil }
+        guard requireSession, req.headers.first(name: .xMockSession) == nil else { return nil }
         logger.warning("Rejected \(req.method) \(req.url.path): missing X-Mock-Session (--require-session)")
         if let root = store as? InMemoryMockStore {
-            let facts = await addonFacts(for: req)
+            let facts = await requestFacts(for: req).addons
             await root.recordRequest(
                 RequestTrace(
                     id: UUID().uuidString, timestamp: Date().timeIntervalSince1970,
@@ -143,7 +148,7 @@ public struct MockHandler: Sendable {
         )
         return Response(
             status: .preconditionRequired,
-            headers: ["Content-Type": "application/json"],
+            headers: [.contentType: "application/json"],
             body: .init(data: errorResponse.jsonData())
         )
     }
@@ -158,7 +163,7 @@ public struct MockHandler: Sendable {
         )
         return Response(
             status: .notFound,
-            headers: ["Content-Type": "application/json"],
+            headers: [.contentType: "application/json"],
             body: .init(data: errorResponse.jsonData())
         )
     }
@@ -169,7 +174,7 @@ public struct MockHandler: Sendable {
     public func handle(req: Request, matchedKey: EndpointKey) async throws -> Response {
         if let rejection = await missingSessionResponse(req: req) { return rejection }
         var handler = self
-        if let id = req.headers.first(name: "X-Mock-Session") {
+        if let id = req.headers.first(name: .xMockSession) {
             guard let root = store as? InMemoryMockStore, let session = await root.runtimeSession(id) else {
                 throw await unknownSession(
                     req: req, id: id, endpoint: "\(matchedKey.method.rawValue) \(matchedKey.path)")
@@ -177,28 +182,34 @@ public struct MockHandler: Sendable {
             handler = MockHandler(
                 store: session, config: config, authValidator: authValidator, requestValidator: requestValidator,
                 addons: addons, requireSession: requireSession, requestBodyCaptureLimit: requestBodyCaptureLimit,
+                fallbackAuthority: fallbackAuthority,
                 captureRequestHeaders: captureRequestHeaders, captureRequestQuery: captureRequestQuery,
                 credentialNames: credentialNames)
         }
-        let response = try await handler.handleResolved(req: req, matchedKey: matchedKey)
+        // Add-on facts (H2) are computed once, after the session is resolved and before auth, so
+        // request_match.addons (H5) and the history row (H7) read the same values.
+        let facts = await requestFacts(for: req)
+        let outcome = try await handler.handleResolved(req: req, matchedKey: matchedKey, facts: facts)
         if let runtime = handler.store as? InMemoryMockStore {
-            let selection = req.storage[SelectionKey.self]
+            let selection = outcome.selection
             await runtime.recordRequest(
                 RequestTrace(
                     id: UUID().uuidString, timestamp: Date().timeIntervalSince1970,
                     method: req.method.rawValue, path: req.url.path,
-                    endpoint: "\(matchedKey.method.rawValue) \(matchedKey.path)", status: Int(response.status.code),
+                    endpoint: "\(matchedKey.method.rawValue) \(matchedKey.path)", status: outcome.response.status.code,
                     variant: selection?.variant, reason: selection?.reason ?? "request rejected",
                     callNumber: selection?.callNumber,
-                    addons: traceAnnotations(req.storage[AddonFactsKey.self] ?? AddonFacts()),
+                    addons: traceAnnotations(facts.addons),
                     requestBody: capturedBody(req), requestHeaders: capturedHeaders(req),
                     requestQuery: capturedQuery(req),
                     rejection: selection?.rejection))
         }
-        return response
+        return outcome.response
     }
 
-    private func handleResolved(req: Request, matchedKey: EndpointKey) async throws -> Response {
+    private func handleResolved(
+        req: Request, matchedKey: EndpointKey, facts: RequestFacts
+    ) async throws -> HandlingOutcome {
         let method = HTTPMethodValue(rawValue: req.method.rawValue)
         let path = req.url.path
         logger.debug("Handling request \(req.method) \(path) → \(matchedKey.path)")
@@ -210,38 +221,36 @@ public struct MockHandler: Sendable {
         } else if let stored = await store.lookup(method: matchedKey.method, path: matchedKey.path) {
             endpoint = stored
         } else {
-            return notFoundResponse(req: req)
+            return HandlingOutcome(response: notFoundResponse(req: req), selection: nil)
         }
-
-        // Add-on facts (H2) — computed once, after the session is resolved and before auth, so
-        // request_match.addons (H5) and the history row (H7) read the same values.
-        _ = await addonFacts(for: req)
 
         // Auth validation. The context carries every header so API-key requirements read their own
         // header at any nesting depth inside allOf/anyOf.
-        let requestHeaders = extractHeaders(from: req)
+        let requestHeaders = facts.headers
         let authContext = AuthContext(
             authorizationHeader: req.headers.first(name: .authorization), headers: requestHeaders)
         let authOutcome = authValidator.evaluate(endpoint.authRequirement, context: authContext)
         if let authError = authResponseFromOutcome(authOutcome) {
-            req.storage[SelectionKey.self] = SelectionDetail(
+            let rejectionDetail = SelectionDetail(
                 variant: nil, reason: "authentication failed", callNumber: nil,
                 rejection: authRejection(authOutcome))
             logger.warning("Auth failed for \(req.method) \(req.url.path)")
-            return authError
+            return HandlingOutcome(
+                response: authError,
+                selection: rejectionDetail)
         }
 
         // Request validation
         let requestContext = RequestContext(
-            queryParameters: queryParameters(for: req),
+            queryParameters: facts.query,
             headers: requestHeaders,
             cookies: extractCookies(from: req),
-            hasBody: (req.body.data?.readableBytes ?? 0) > 0,
+            hasBody: (req.body.data?.count ?? 0) > 0,
             contentType: req.headers.first(name: .contentType),
             credentialNames: credentialNames.current
         )
         if let validationError = requestValidator.validate(endpoint: endpoint, context: requestContext) {
-            req.storage[SelectionKey.self] = SelectionDetail(
+            let rejectionDetail = SelectionDetail(
                 variant: nil, reason: validationError.code.rawValue, callNumber: nil,
                 rejection: RequestRejection(
                     kind: .requestRule, code: validationError.code.rawValue, message: validationError.message))
@@ -250,11 +259,13 @@ public struct MockHandler: Sendable {
                 code: validationError.code.rawValue,
                 detail: "\(endpoint.key.method.rawValue) \(endpoint.key.path)"
             )
-            return Response(
-                status: Vapor.HTTPResponseStatus(statusCode: Int(validationError.statusCode.code)),
-                headers: ["Content-Type": "application/json"],
-                body: .init(data: errorResponse.jsonData())
-            )
+            return HandlingOutcome(
+                response: Response(
+                    status: HTTPResponse.Status(mockCode: Int(validationError.statusCode.code)),
+                    headers: [.contentType: "application/json"],
+                    body: .init(data: errorResponse.jsonData())
+                ),
+                selection: rejectionDetail)
         }
 
         // Variant selection
@@ -273,7 +284,7 @@ public struct MockHandler: Sendable {
         if endpoint.strictCallCount, endpoint.variants.contains(where: { $0.callCount != nil }) {
             let hasExactMatch = endpoint.variants.contains { $0.callCount == callNumber }
             if !hasExactMatch {
-                req.storage[SelectionKey.self] = SelectionDetail(
+                let rejectionDetail = SelectionDetail(
                     variant: nil, reason: "call count exceeded", callNumber: callNumber,
                     rejection: RequestRejection(
                         kind: .callCount, code: "call_count_exceeded",
@@ -291,24 +302,28 @@ public struct MockHandler: Sendable {
                         "Increase call_count coverage on a variant, or set strict_call_count: false "
                         + "to fall back to normal selection."
                 )
-                return Response(
-                    status: .conflict,
-                    headers: ["Content-Type": "application/json"],
-                    body: .init(data: errorResponse.jsonData())
-                )
+                return HandlingOutcome(
+                    response: Response(
+                        status: .conflict,
+                        headers: [.contentType: "application/json"],
+                        body: .init(data: errorResponse.jsonData())
+                    ),
+                    selection: rejectionDetail)
             }
         }
 
         let variantName = resolveVariantName(
-            header: req.headers.first(name: "X-Mock-Variant"),
+            header: req.headers.first(name: .xMockVariant),
             adminOverride: adminOverride,
             configOverride: config?.variantOverride(for: endpointKeyString)
         )
         logger.debug("Variant selection for \(endpointKeyString): requested=\(variantName ?? "default")")
 
-        guard let selected = selectVariant(endpoint: endpoint, named: variantName, req: req, callNumber: callNumber)
+        guard
+            let selected = selectVariant(
+                endpoint: endpoint, named: variantName, req: req, facts: facts, callNumber: callNumber)
         else {
-            req.storage[SelectionKey.self] = SelectionDetail(
+            let rejectionDetail = SelectionDetail(
                 variant: nil, reason: "no eligible variant", callNumber: callNumber,
                 rejection: RequestRejection(
                     kind: .noVariant, code: "variant_not_found",
@@ -329,12 +344,14 @@ public struct MockHandler: Sendable {
                 hint: "Use X-Mock-Variant header or PUT /_admin/endpoints/:method/**/variant to select a variant"
             )
             let hasUnmatchedAccept = variantName == nil && req.headers.first(name: .accept) != nil
-            let status: Vapor.HTTPResponseStatus = hasUnmatchedAccept ? .notAcceptable : .notFound
-            return Response(
-                status: status,
-                headers: ["Content-Type": "application/json"],
-                body: .init(data: errorResponse.jsonData())
-            )
+            let status: HTTPResponse.Status = hasUnmatchedAccept ? .notAcceptable : .notFound
+            return HandlingOutcome(
+                response: Response(
+                    status: status,
+                    headers: [.contentType: "application/json"],
+                    body: .init(data: errorResponse.jsonData())
+                ),
+                selection: rejectionDetail)
         }
 
         let variant = selected.variant
@@ -342,7 +359,7 @@ public struct MockHandler: Sendable {
         if let variantName, !variant.matchesIdentifier(variantName) {
             let isCallScoped = endpoint.variants.contains { $0.matchesIdentifier(variantName) && $0.callCount != nil }
             source = selected.reason + (isCallScoped ? " (override is call_count-scoped)" : " (unknown override)")
-        } else if req.headers.first(name: "X-Mock-Variant") != nil {
+        } else if req.headers.first(name: .xMockVariant) != nil {
             source = "request header"
         } else if adminOverride != nil {
             source = "runtime override"
@@ -351,12 +368,11 @@ public struct MockHandler: Sendable {
         } else {
             source = selected.reason
         }
-        req.storage[SelectionKey.self] = SelectionDetail(
-            variant: variant.name, reason: source, callNumber: callNumber)
+        let selection = SelectionDetail(variant: variant.name, reason: source, callNumber: callNumber)
 
         if let packetLossResponse = simulatedPacketLossResponse(for: endpoint) {
             logger.info("Simulated packet loss for \(endpointKeyString)")
-            return packetLossResponse
+            return HandlingOutcome(response: packetLossResponse, selection: selection)
         }
 
         // Apply delay
@@ -367,25 +383,28 @@ public struct MockHandler: Sendable {
         }
 
         // Build response
-        var headers = HTTPHeaders()
+        var headers = HTTPFields()
         for (name, value) in variant.headers {
             headers.add(name: name, value: value)
         }
 
         let responseData =
             variant.containsBaseURLToken
-            ? variant.body.map { Self.substituteBaseURL(in: $0, baseURL: Self.baseURL(for: req)) } : variant.body
+            ? variant.body.map {
+                Self.substituteBaseURL(
+                    in: $0, baseURL: Self.baseURL(for: req, fallbackAuthority: fallbackAuthority))
+            } : variant.body
         let body: Response.Body
         if let stream = variant.stream {
             try stream.validate()
             let data = responseData ?? Data()
-            headers.remove(name: .contentLength)
-            body = .init(
-                managedAsyncStream: { writer in
-                    try await stream.deliver(data) { chunk in
-                        try await writer.write(.buffer(ByteBuffer(data: chunk)))
-                    }
-                }, count: -1)
+            // Length unknown up front: the response is chunked, and a simulated disconnect throws
+            // out of the stream so the connection closes without a terminating chunk.
+            body = .init(stream: { writer in
+                try await stream.deliver(data) { chunk in
+                    try await writer.write(chunk)
+                }
+            })
         } else if let data = responseData {
             body = .init(data: data)
         } else {
@@ -399,11 +418,13 @@ public struct MockHandler: Sendable {
         logger.info(
             "\(req.method) \(path) → \(variant.statusCode.code) (endpoint=\(endpointKeyString) variant=\(variant.name))"
         )
-        return Response(
-            status: Vapor.HTTPResponseStatus(statusCode: Int(variant.statusCode.code)),
-            headers: headers,
-            body: body
-        )
+        return HandlingOutcome(
+            response: Response(
+                status: HTTPResponse.Status(mockCode: Int(variant.statusCode.code)),
+                headers: headers,
+                body: body
+            ),
+            selection: selection)
     }
 
     private func authResponseFromOutcome(_ outcome: AuthOutcome) -> Response? {
@@ -429,11 +450,11 @@ public struct MockHandler: Sendable {
     }
 
     private func authErrorResponse(
-        status: Vapor.HTTPResponseStatus, message: String, wwwAuthenticate: String?
+        status: HTTPResponse.Status, message: String, wwwAuthenticate: String?
     ) -> Response {
-        var headers: HTTPHeaders = ["Content-Type": "application/json"]
+        var headers: HTTPFields = [.contentType: "application/json"]
         if let wwwAuthenticate {
-            headers.add(name: "WWW-Authenticate", value: wwwAuthenticate)
+            headers.append(HTTPField(name: .wwwAuthenticate, value: wwwAuthenticate))
         }
         let code = status == .forbidden ? "forbidden" : "unauthorized"
         let errorResponse = ErrorResponse(error: message, code: code)
@@ -449,7 +470,7 @@ public struct MockHandler: Sendable {
     }
 
     private func selectVariant(
-        endpoint: Endpoint, named name: String?, req: Request, callNumber: Int
+        endpoint: Endpoint, named name: String?, req: Request, facts: RequestFacts, callNumber: Int
     ) -> (variant: ResponseVariant, reason: String)? {
         // Selection runs over tiers, most specific first: variants scoped to this call number, then
         // unscoped variants. A `call_count: N` variant therefore wins call N over an unscoped
@@ -466,13 +487,15 @@ public struct MockHandler: Sendable {
         // tier that contains it, so naming a call_count variant applies it on its call only.
         if let name {
             for tier in tiers where tier.contains(where: { $0.matchesIdentifier(name) }) {
-                if let selected = selectVariant(in: tier, named: name, negotiate: false, req: req) { return selected }
+                if let selected = selectVariant(in: tier, named: name, negotiate: false, req: req, facts: facts) {
+                    return selected
+                }
             }
         }
         // Without a usable name, fall back to normal selection. An override that names an unknown or
         // out-of-call variant skips content negotiation, as it always has.
         for tier in tiers {
-            if let selected = selectVariant(in: tier, named: nil, negotiate: name == nil, req: req) {
+            if let selected = selectVariant(in: tier, named: nil, negotiate: name == nil, req: req, facts: facts) {
                 return selected
             }
         }
@@ -480,11 +503,13 @@ public struct MockHandler: Sendable {
     }
 
     private func selectVariant(
-        in variants: [ResponseVariant], named name: String?, negotiate: Bool, req: Request
+        in variants: [ResponseVariant], named name: String?, negotiate: Bool, req: Request, facts: RequestFacts
     ) -> (variant: ResponseVariant, reason: String)? {
         let primaryCandidates = name.map { name in variants.filter { $0.matchesIdentifier(name) } } ?? variants
 
-        if let constrained = primaryCandidates.first(where: { $0.requestMatch != nil && variantMatches($0, req: req) }
+        if let constrained = primaryCandidates.first(where: {
+            $0.requestMatch != nil && variantMatches($0, req: req, facts: facts)
+        }
         ) {
             return (constrained, "request match")
         }
@@ -496,14 +521,14 @@ public struct MockHandler: Sendable {
         }
 
         if let name {
-            return primaryCandidates.first(where: { variantMatches($0, req: req) }).map {
+            return primaryCandidates.first(where: { variantMatches($0, req: req, facts: facts) }).map {
                 ($0, "named variant: \(name)")
             }
         }
-        if let declared = variants.first(where: { $0.isDefault && variantMatches($0, req: req) }) {
+        if let declared = variants.first(where: { $0.isDefault && variantMatches($0, req: req, facts: facts) }) {
             return (declared, "declared default")
         }
-        return variants.first(where: { variantMatches($0, req: req) }).map { ($0, "declaration order") }
+        return variants.first(where: { variantMatches($0, req: req, facts: facts) }).map { ($0, "declaration order") }
     }
 
     // MARK: - Content Negotiation
@@ -593,14 +618,11 @@ public struct MockHandler: Sendable {
         return acceptParts[0] == variantParts[0] && acceptParts[1] == variantParts[1]
     }
 
-    private func variantMatches(_ variant: ResponseVariant, req: Request) -> Bool {
+    private func variantMatches(_ variant: ResponseVariant, req: Request, facts: RequestFacts) -> Bool {
         guard let match = variant.requestMatch else { return true }
 
-        if !match.query.isEmpty {
-            let query = queryParameters(for: req)
-            for (name, expected) in match.query {
-                guard query[name] == expected else { return false }
-            }
+        for (name, expected) in match.query {
+            guard facts.query[name] == expected else { return false }
         }
 
         for (name, expected) in match.headers {
@@ -616,7 +638,7 @@ public struct MockHandler: Sendable {
         }
 
         if !match.addons.isEmpty {
-            guard addons.matches(match.addons, facts: req.storage[AddonFactsKey.self] ?? AddonFacts()) else {
+            guard addons.matches(match.addons, facts: facts.addons) else {
                 return false
             }
         }
@@ -627,7 +649,9 @@ public struct MockHandler: Sendable {
     private func capturedHeaders(_ req: Request) -> [CapturedHeader]? {
         guard captureRequestHeaders else { return nil }
         let names = credentialNames.current
-        return req.headers.map { CapturedHeader.capture(name: $0.name, value: $0.value, credentialNames: names) }
+        return req.headers.map {
+            CapturedHeader.capture(name: $0.name.rawName, value: $0.value, credentialNames: names)
+        }
     }
 
     private func capturedQuery(_ req: Request) -> [CapturedQueryParameter]? {
@@ -636,9 +660,9 @@ public struct MockHandler: Sendable {
     }
 
     private func capturedBody(_ req: Request) -> CapturedBody? {
-        guard requestBodyCaptureLimit > 0, let buffer = req.body.data, buffer.readableBytes > 0 else { return nil }
+        guard requestBodyCaptureLimit > 0, let buffer = req.body.data, buffer.count > 0 else { return nil }
         return CapturedBody.capture(
-            Data(buffer: buffer), limit: requestBodyCaptureLimit, contentType: req.headers.first(name: .contentType),
+            buffer, limit: requestBodyCaptureLimit, contentType: req.headers.first(name: .contentType),
             credentialNames: credentialNames.current)
     }
 
@@ -649,13 +673,24 @@ public struct MockHandler: Sendable {
     /// The URL the client used to reach this server — scheme and host as the client sees them,
     /// so an Android emulator calling `10.0.2.2:8080` gets `http://10.0.2.2:8080` back. Honors
     /// `X-Forwarded-Proto`/`X-Forwarded-Host` for servers behind a proxy.
-    static func baseURL(for req: Request) -> String {
-        let scheme = req.headers.first(name: "X-Forwarded-Proto") ?? "http"
-        let configuration = req.application.http.server.configuration
+    ///
+    /// Vapor 5.0.0-beta.4 does not hand the request authority to handlers, so on a real socket
+    /// `Host` is absent and the address the connection reached stands in for it. That is right
+    /// for a simulator or a device on the same network, and wrong where the client's address
+    /// for the server is translated on the way, as with a Docker port mapping or the emulator's
+    /// `10.0.2.2`; such a client has to send `X-Forwarded-Host` until Vapor exposes the authority.
+    static func baseURL(for req: Request, fallbackAuthority: String) -> String {
+        let scheme = req.headers.first(name: .xForwardedProto) ?? "http"
         let host =
-            req.headers.first(name: "X-Forwarded-Host") ?? req.headers.first(name: .host)
-            ?? "\(configuration.hostname):\(configuration.port)"
+            req.headers.first(name: .xForwardedHost) ?? req.headers.first(name: "Host")
+            ?? localAuthority(of: req) ?? fallbackAuthority
         return "\(scheme)://\(host)"
+    }
+
+    /// The address the client's connection reached, as `host:port`.
+    private static func localAuthority(of req: Request) -> String? {
+        guard let address = req.localAddress, let host = address.host, let port = address.port else { return nil }
+        return address.kind == .ipv6 ? "[\(host)]:\(port)" : "\(host):\(port)"
     }
 
     /// Replaces every `{{baseURL}}` in a response body. Bodies without the token are returned
@@ -676,16 +711,18 @@ public struct MockHandler: Sendable {
 
     // MARK: - Add-ons
 
-    private func addonFacts(for req: Request) async -> AddonFacts {
-        guard !addons.isEmpty else { return AddonFacts() }
-        if let cached = req.storage[AddonFactsKey.self] { return cached }
+    /// Derives the per-request values once. Vapor 5 requests are values with no storage to cache
+    /// them on, so they are passed to everything that reads them.
+    private func requestFacts(for req: Request) async -> RequestFacts {
+        let query = Self.parseQueryParameters(req.url.query)
+        let headers = extractHeaders(from: req)
+        guard !addons.isEmpty else { return RequestFacts(query: query, headers: headers, addons: AddonFacts()) }
         let facts = await addons.facts(
             for: AddonRequest(
-                method: req.method.rawValue, path: req.url.path, query: queryParameters(for: req),
-                headers: extractHeaders(from: req), sessionID: req.headers.first(name: "X-Mock-Session")))
-        req.storage[AddonFactsKey.self] = facts
+                method: req.method.rawValue, path: req.url.path, query: query,
+                headers: headers, sessionID: req.headers.first(name: .xMockSession)))
         logger.debug("Add-on facts for \(req.method) \(req.url.path): \(facts.values.keys.sorted())")
-        return facts
+        return RequestFacts(query: query, headers: headers, addons: facts)
     }
 
     private func traceAnnotations(_ facts: AddonFacts) -> [String: [String: String]]? {
@@ -694,17 +731,7 @@ public struct MockHandler: Sendable {
     }
 
     private func requestBodyString(_ req: Request) -> String? {
-        guard let bodyData = req.body.data else { return nil }
-        return bodyData.getString(at: bodyData.readerIndex, length: bodyData.readableBytes)
-    }
-
-    /// The request's query parameters, parsed once and cached on the request — variant matching
-    /// reads them once per rule per variant.
-    private func queryParameters(for req: Request) -> [String: String] {
-        if let cached = req.storage[QueryParametersKey.self] { return cached }
-        let parsed = Self.parseQueryParameters(req.url.query)
-        req.storage[QueryParametersKey.self] = parsed
-        return parsed
+        req.body.data.flatMap { String(data: $0, encoding: .utf8) }
     }
 
     static func parseQueryParameters(_ query: String?) -> [String: String] {
@@ -731,15 +758,15 @@ public struct MockHandler: Sendable {
 
     private func extractHeaders(from req: Request) -> [String: String] {
         var headers: [String: String] = [:]
-        for (name, value) in req.headers {
-            headers[name.lowercased()] = value
+        for field in req.headers {
+            headers[field.name.canonicalName] = field.value
         }
         return headers
     }
 
     private func extractCookies(from req: Request) -> [String: String] {
         var cookies: [String: String] = [:]
-        for header in req.headers[canonicalForm: "Cookie"] {
+        for header in req.headers[values: .cookie] {
             for component in header.split(separator: ";") {
                 let parts = component.split(separator: "=", maxSplits: 1).map {
                     $0.trimmingCharacters(in: .whitespaces)
@@ -780,7 +807,7 @@ public struct MockHandler: Sendable {
         )
         return Response(
             status: .serviceUnavailable,
-            headers: ["Content-Type": "application/json"],
+            headers: [.contentType: "application/json"],
             body: .init(data: errorResponse.jsonData())
         )
     }
@@ -802,8 +829,7 @@ public struct MockHandler: Sendable {
     /// Parses a GraphQL JSON request body: `{ "query": "...", "operationName": "...", "variables": {...} }`
     private func parseGraphQLBody(_ req: Request) -> GraphQLRequestBody? {
         guard let bodyData = req.body.data,
-            let bytes = bodyData.getBytes(at: bodyData.readerIndex, length: bodyData.readableBytes),
-            let json = try? JSONSerialization.jsonObject(with: Data(bytes)) as? [String: Any]
+            let json = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any]
         else {
             return nil
         }
@@ -844,14 +870,16 @@ private struct SelectionDetail: Sendable {
     var rejection: RequestRejection? = nil
 }
 
-private struct SelectionKey: StorageKey {
-    typealias Value = SelectionDetail
+/// A response together with how its variant was chosen, for the request history.
+private struct HandlingOutcome: Sendable {
+    let response: Response
+    let selection: SelectionDetail?
 }
 
-private struct QueryParametersKey: StorageKey {
-    typealias Value = [String: String]
-}
-
-private struct AddonFactsKey: StorageKey {
-    typealias Value = AddonFacts
+/// Values derived from a request once and shared by validation, variant matching and history.
+private struct RequestFacts: Sendable {
+    let query: [String: String]
+    /// Request headers keyed by lowercased name.
+    let headers: [String: String]
+    let addons: AddonFacts
 }

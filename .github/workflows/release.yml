@@ -35,8 +35,9 @@ jobs:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
       GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+      MACOS_27_RUNNER: ${{ vars.MACOS_27_RUNNER }}
     steps:
-      - name: Validate version and signing credentials
+      - name: Validate version, macOS runner and signing credentials
         id: version
         run: |
           VERSION="${GITHUB_REF_NAME}"
@@ -51,6 +52,13 @@ jobs:
           fi
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
           echo "prerelease=${PRERELEASE}" >> "${GITHUB_OUTPUT}"
+
+          # The macOS binaries and Studio's DMG need a macOS 27 runner; a release without them is
+          # incomplete, so it stops here rather than after the Linux jobs.
+          if [[ -z "${MACOS_27_RUNNER}" ]]; then
+            echo "Set the MACOS_27_RUNNER repository variable to a runner label with macOS 27 before releasing." >&2
+            exit 1
+          fi
 
           apple_values=(APPLE_CERTIFICATE_P12_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID \
             APPLE_NOTARIZATION_PASSWORD APPLE_SIGNING_IDENTITY APPLE_TEAM_ID)
@@ -155,7 +163,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             suffix: linux-x86_64
-          - os: macos-latest
+          - os: ${{ vars.MACOS_27_RUNNER }}
             suffix: macos-arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -205,7 +213,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             suffix: linux-x86_64
-          - os: macos-latest
+          - os: ${{ vars.MACOS_27_RUNNER }}
             suffix: macos-arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -288,7 +296,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             suffix: linux-x86_64
-          - os: macos-latest
+          - os: ${{ vars.MACOS_27_RUNNER }}
             suffix: macos-arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -328,7 +336,7 @@ jobs:
 
   studio-macos:
     needs: [preflight, verify, format-binary]
-    runs-on: macos-latest
+    runs-on: ${{ vars.MACOS_27_RUNNER }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -500,7 +508,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             suffix: linux-x86_64
-          - os: macos-latest
+          - os: ${{ vars.MACOS_27_RUNNER }}
             suffix: macos-arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

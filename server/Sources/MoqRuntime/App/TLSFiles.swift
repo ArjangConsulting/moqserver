@@ -13,8 +13,9 @@ public struct TLSFiles: Sendable, Equatable {
         self.privateKeyPath = (privateKeyPath as NSString).expandingTildeInPath
     }
 
-    /// Loads both files; throws `TLSFilesError` naming the file that could not be read.
-    func serverConfiguration() throws -> TLSConfiguration {
+    /// Reads both files so a bad path or malformed PEM fails before the port is bound, with a
+    /// `TLSFilesError` naming the file; the server then loads the same paths itself.
+    func serverConfiguration() throws -> ServerConfiguration.TLSConfiguration {
         let certificates: [NIOSSLCertificate]
         do {
             certificates = try NIOSSLCertificate.fromPEMFile(certificatePath)
@@ -24,14 +25,12 @@ public struct TLSFiles: Sendable, Equatable {
         guard !certificates.isEmpty else {
             throw TLSFilesError.unreadableCertificate(certificatePath, "no certificates")
         }
-        let privateKey: NIOSSLPrivateKey
         do {
-            privateKey = try NIOSSLPrivateKey(file: privateKeyPath, format: .pem)
+            _ = try NIOSSLPrivateKey(file: privateKeyPath, format: .pem)
         } catch {
             throw TLSFilesError.unreadablePrivateKey(privateKeyPath, "\(error)")
         }
-        return TLSConfiguration.makeServerConfiguration(
-            certificateChain: certificates.map { .certificate($0) }, privateKey: .privateKey(privateKey))
+        return .pemFile(certificateChainPath: certificatePath, privateKeyPath: privateKeyPath)
     }
 }
 

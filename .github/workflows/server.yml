@@ -42,13 +42,7 @@ jobs:
 
   test:
     needs: lint
-
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest]
-
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
 
     defaults:
@@ -82,23 +76,90 @@ jobs:
       - name: Verify author CLI as a subprocess
         run: python3 ../scripts/test_author_cli.py .build/debug/moq-author
 
-      - name: Test Apple test-support package and downstream consumer
-        if: ${{ matrix.os == 'macos-latest' }}
-        run: |
-          swift test --package-path ..
-          python3 ../scripts/test_support_consumer.py
-
       - name: Enforce Server coverage floor
-        if: ${{ matrix.os == 'ubuntu-24.04' }}
         run: python3 ../scripts/check_coverage.py "$(swift test --show-codecov-path)" --minimum 84
 
       - name: Upload Server coverage
-        if: ${{ matrix.os == 'ubuntu-24.04' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: server-coverage
           path: server/.build/debug/codecov/moqserver.json
           if-no-files-found: error
+
+  # The server package needs macOS 27 and its SDK. Hosted macos-latest runners are older, so the
+  # macOS leg runs on the runner label in the MACOS_27_RUNNER repository variable and is skipped,
+  # with a notice, while that variable is empty.
+  test-macos:
+    needs: lint
+    if: ${{ vars.MACOS_27_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ${{ vars.MACOS_27_RUNNER || 'macos-latest' }}
+    timeout-minutes: 45
+
+    defaults:
+      run:
+        working-directory: server
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Swift
+        uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
+        with:
+          swift-version: "6.4.4"
+          skip-verify-signature: true
+
+      - name: Build server
+        run: swift build
+
+      - name: Check the binaries' macOS floor
+        run: |
+          BIN_DIR="$(swift build --show-bin-path)"
+          for binary in moqserver moq-author moq-format moq-mcp; do
+            MINOS="$(vtool -show-build "${BIN_DIR}/${binary}" | awk '/minos/ {print $2; exit}')"
+            echo "${binary}: minos ${MINOS}"
+            [[ "${MINOS}" == "27.0" ]] || { echo "::error::${binary} is built for macOS ${MINOS}, not 27.0"; exit 1; }
+          done
+
+      - name: Run server tests
+        run: swift test
+
+      - name: Verify author CLI as a subprocess
+        run: python3 ../scripts/test_author_cli.py "$(swift build --show-bin-path)/moq-author"
+
+  macos-runner-notice:
+    needs: lint
+    if: ${{ vars.MACOS_27_RUNNER == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Report the skipped macOS leg
+        run: |
+          MESSAGE="Server tests on macOS were skipped: set the MACOS_27_RUNNER repository variable to a runner label with macOS 27 to run them."
+          echo "::notice title=macOS 27 runner not configured::${MESSAGE}"
+          echo "${MESSAGE}" >> "${GITHUB_STEP_SUMMARY}"
+
+  # MoqTestSupport is a separate package for apps (iOS 15, macOS 12) with no server dependency, so
+  # it still builds on the hosted macOS image.
+  test-support:
+    needs: lint
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Swift
+        uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
+        with:
+          swift-version: "6.4.4"
+          skip-verify-signature: true
+
+      - name: Test Apple test-support package and downstream consumer
+        run: |
+          swift test --package-path .
+          python3 scripts/test_support_consumer.py
 
   docker:
     needs: lint

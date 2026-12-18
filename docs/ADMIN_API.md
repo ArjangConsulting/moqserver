@@ -512,6 +512,12 @@ header was not sent. `scheme` compares case-insensitively. `fingerprint` is the 
 value; `fingerprintOf` is a credential the server fingerprints for you (the token without
 `Bearer `). `equals` is refused (`400`) for credential headers, which store no value.
 
+The server never sees a request's `Host` header. Vapor 5's HTTP server moves it out of the header
+fields into the request authority, which it does not pass on, so `Host` is missing from
+`requestHeaders`, a `HeaderPredicate` on `Host` only ever matches `present: false`, and a
+`header:Host` key in `distinct` or `increasing` finds no value on any row. `X-Forwarded-Host` and
+every other header are recorded as sent.
+
 A `QueryPredicate` is `{name, present?, equals?, fingerprint?, fingerprintOf?}`, with the same rules
 applied to one occurrence of a query parameter. Names compare case-sensitively and values are
 compared after percent-decoding. `equals` is refused (`400`) for

@@ -236,7 +236,7 @@ public struct ServeCommand: AsyncParsableCommand {
         let flags = CredentialFlags(
             headers: redactHeaders, queryParameters: redactQueryParameters, exceptHeaders: exceptHeaders,
             exceptQueryParameters: exceptQueryParameters)
-        let app = try await buildApp(
+        let server = try await buildMockServer(
             store: store, config: serverConfig, addons: addons, requireSession: requireSession,
             requestBodyCaptureLimit: captureRequestBodies, captureRequestHeaders: captureRequestHeaders,
             captureRequestQuery: captureRequestQuery, credentialNames: flags.names(for: loadedProject),
@@ -244,18 +244,18 @@ public struct ServeCommand: AsyncParsableCommand {
             reloadSource: { try Self.loadSnapshot(from: projectPath, credentialFlags: flags) }, hostname: hostname,
             port: port)
 
-        let watcher = watch ? app.mockReloader.map { ProjectWatcher(path: projectPath, reloader: $0).start() } : nil
+        let watcher = watch ? server.reloader.map { ProjectWatcher(path: projectPath, reloader: $0).start() } : nil
         defer { watcher?.cancel() }
 
+        // `start()` handles SIGINT/SIGTERM and shuts the application down itself, on success and
+        // on failure, so only the override file is left to flush here.
         do {
-            try await app.execute()
+            try await server.app.start()
         } catch {
             await store.flushVariantOverridePersistence()
-            try? await app.asyncShutdown()
             throw error
         }
         await store.flushVariantOverridePersistence()
-        try await app.asyncShutdown()
     }
 
     /// Loads, validates and converts the bundle for `POST /_admin/reload` and `--watch`. Errors

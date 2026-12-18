@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqCore
 @testable import MoqRuntime
@@ -64,12 +65,12 @@ struct ContentNegotiationTests {
         await store.register(endpoint)
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .GET, "/videos",
+        try await app.test(
+            .get, "/videos",
             beforeRequest: { req async in
-                req.headers.replaceOrAdd(name: .accept, value: "*/*")
+                req.headers[.accept] = "*/*"
             }
         ) { res async in
             #expect(res.status == .ok)
@@ -82,9 +83,9 @@ struct ContentNegotiationTests {
         await store.register(makeMultiContentEndpoint())
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/pets") { res async in
+        try await app.test(.get, "/pets") { res async in
             #expect(res.status == .ok)
             let contentType = res.headers.first(name: .contentType)
             #expect(contentType == "application/json")
@@ -97,13 +98,13 @@ struct ContentNegotiationTests {
         await store.register(makeMultiContentEndpoint())
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/pets", headers: ["Accept": "application/xml"]) { res async in
+        try await app.test(.get, "/pets", headers: ["Accept": "application/xml"]) { res async in
             #expect(res.status == .ok)
             let contentType = res.headers.first(name: .contentType)
             #expect(contentType == "application/xml")
-            let body = String(buffer: res.body)
+            let body = res.body.string
             #expect(body.contains("<?xml"))
         }
     }
@@ -114,9 +115,9 @@ struct ContentNegotiationTests {
         await store.register(makeMultiContentEndpoint())
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/pets", headers: ["Accept": "text/plain"]) { res async in
+        try await app.test(.get, "/pets", headers: ["Accept": "text/plain"]) { res async in
             #expect(res.status == .ok)
             let contentType = res.headers.first(name: .contentType)
             #expect(contentType == "text/plain")
@@ -129,11 +130,11 @@ struct ContentNegotiationTests {
         await store.register(makeMultiContentEndpoint())
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         // Prefer XML over JSON via quality factors
-        try await app.testing().test(
-            .GET, "/pets", headers: ["Accept": "application/json;q=0.5, application/xml;q=1.0"]
+        try await app.test(
+            .get, "/pets", headers: ["Accept": "application/json;q=0.5, application/xml;q=1.0"]
         ) { res async in
             #expect(res.status == .ok)
             let contentType = res.headers.first(name: .contentType)
@@ -147,9 +148,9 @@ struct ContentNegotiationTests {
         await store.register(makeMultiContentEndpoint())
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/pets", headers: ["Accept": "*/*"]) { res async in
+        try await app.test(.get, "/pets", headers: ["Accept": "*/*"]) { res async in
             #expect(res.status == .ok)
             // Should match first variant (JSON)
             let contentType = res.headers.first(name: .contentType)
@@ -163,9 +164,9 @@ struct ContentNegotiationTests {
         await store.register(makeMultiContentEndpoint())
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/pets", headers: ["Accept": "text/*"]) { res async in
+        try await app.test(.get, "/pets", headers: ["Accept": "text/*"]) { res async in
             #expect(res.status == .ok)
             let contentType = res.headers.first(name: .contentType)
             #expect(contentType == "text/plain")
@@ -178,10 +179,10 @@ struct ContentNegotiationTests {
         await store.register(makeMultiContentEndpoint())
 
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .GET, "/pets",
+        try await app.test(
+            .get, "/pets",
             headers: [
                 "Accept": "application/xml",
                 "X-Mock-Variant": "default",
@@ -199,9 +200,9 @@ struct ContentNegotiationTests {
         let store = InMemoryMockStore()
         await store.register(makeMultiContentEndpoint())
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/pets", headers: ["Accept": "application/json;q=0"]) { res async in
+        try await app.test(.get, "/pets", headers: ["Accept": "application/json;q=0"]) { res async in
             #expect(res.status == .notAcceptable)
         }
     }
@@ -211,10 +212,10 @@ struct ContentNegotiationTests {
         let store = InMemoryMockStore()
         await store.register(makeMultiContentEndpoint())
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(
-            .GET,
+        try await app.test(
+            .get,
             "/pets",
             headers: ["Accept": "application/json;q=0, */*;q=1"]
         ) { res async in
@@ -228,9 +229,9 @@ struct ContentNegotiationTests {
         let store = InMemoryMockStore()
         await store.register(makeMultiContentEndpoint())
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/pets", headers: ["Accept": "image/png"]) { res async in
+        try await app.test(.get, "/pets", headers: ["Accept": "image/png"]) { res async in
             #expect(res.status == .notAcceptable)
         }
     }

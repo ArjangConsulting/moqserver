@@ -46,10 +46,10 @@ The planned authoring surface is a desktop Studio app. Provider settings live in
 ## Technology Stack
 
 - **Language**: Swift 6.4.4+ (server)
-- **Framework**: Vapor 4.121.x (async/await HTTP framework)
+- **Framework**: Vapor 5.0.0-beta.7 (async/await HTTP framework)
 - **Format**: `.moqproj` directory bundle (YAML manifests + fixture files)
 - **Studio**: Kotlin + Compose Multiplatform desktop app
-- **Runtime**: macOS, Linux, Docker
+- **Runtime**: Linux, Docker, macOS 27+
 
 ## What It's NOT
 

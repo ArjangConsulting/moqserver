@@ -1,4 +1,5 @@
 import Foundation
+import HTTPTypes
 import Logging
 import MoqCore
 import Vapor
@@ -13,7 +14,7 @@ extension RequestQueryResult: Content {}
 extension AdminHandler {
     func scoped(req: Request) async throws -> AdminHandler {
         try requireAdminAuth(req: req)
-        guard let id = req.headers.first(name: "X-Mock-Session") else { return self }
+        guard let id = req.headers.first(name: .xMockSession) else { return self }
         guard let root = store as? InMemoryMockStore, let session = await root.runtimeSession(id) else {
             throw Abort(.notFound, reason: "Unknown mock session. Create one with POST /_admin/sessions.")
         }
@@ -26,7 +27,7 @@ extension AdminHandler {
     /// POST /_admin/requests/query — evaluates a ``RequestQuery`` over the caller's history.
     func queryRequests(req: Request) async throws -> RequestQueryResult {
         try requireAdminAuth(req: req)
-        let decoded = try Self.decodeQuery(req.body.data.map { Data(buffer: $0) } ?? Data())
+        let decoded = try Self.decodeQuery(try await req.body.collect() ?? Data())
         let routeKeys = Set(await store.allEndpoints().map { "\($0.key.method.rawValue) \($0.key.path)" })
         let query: RequestQuery
         do {
@@ -98,7 +99,7 @@ extension AdminHandler {
 }
 
 extension AdminRouter {
-    func registerRuntimeRoutes(on admin: RoutesBuilder) {
+    func registerRuntimeRoutes(on admin: any RoutesBuilder) {
         admin.get("version") { req async throws -> ServerInfo in
             try handler.requireAdminAuth(req: req)
             return .current
@@ -113,32 +114,32 @@ extension AdminRouter {
             try handler.requireAdminAuth(req: req)
             return ["timestamp": Date().timeIntervalSince1970]
         }
-        admin.delete("requests") { req async throws -> HTTPStatus in
+        admin.delete("requests") { req async throws -> HTTPResponse.Status in
             try await handler.runtime(req: req).clearRequestHistory()
             return .noContent
         }
         admin.get("scenarios") { req async throws -> [RuntimeScenario] in
             try await handler.runtime(req: req).allScenarios()
         }
-        admin.put("scenarios") { req async throws -> HTTPStatus in
+        admin.put("scenarios") { req async throws -> HTTPResponse.Status in
             let runtime = try await handler.runtime(req: req)
-            let scenario = try req.content.decode(RuntimeScenario.self)
+            let scenario = try await req.content.decode(RuntimeScenario.self)
             do { try await runtime.defineScenario(scenario) } catch { throw scenarioAbort(error) }
             return .noContent
         }
-        admin.delete("scenarios") { req async throws -> HTTPStatus in
+        admin.delete("scenarios") { req async throws -> HTTPResponse.Status in
             let runtime = try await handler.runtime(req: req)
-            let input = try req.content.decode(ActivateScenario.self)
+            let input = try await req.content.decode(ActivateScenario.self)
             await runtime.removeScenario(input.name)
             return .noContent
         }
-        admin.put("scenario") { req async throws -> HTTPStatus in
+        admin.put("scenario") { req async throws -> HTTPResponse.Status in
             let runtime = try await handler.runtime(req: req)
-            let input = try req.content.decode(ActivateScenario.self)
+            let input = try await req.content.decode(ActivateScenario.self)
             do { try await runtime.activateScenario(input.name) } catch { throw scenarioAbort(error) }
             return .noContent
         }
-        admin.delete("state") { req async throws -> HTTPStatus in
+        admin.delete("state") { req async throws -> HTTPResponse.Status in
             try await handler.runtime(req: req).resetRuntimeState()
             return .noContent
         }
@@ -155,7 +156,7 @@ extension AdminRouter {
             do {
                 return try await reloader.reload()
             } catch let error as ProjectReloadError {
-                throw Abort(.unprocessableEntity, reason: error.description)
+                throw Abort(.unprocessableContent, reason: error.description)
             }
         }
         admin.get("sessions") { req async throws -> [RuntimeSessionInfo] in
@@ -163,7 +164,7 @@ extension AdminRouter {
             guard let root = handler.store as? InMemoryMockStore else { throw Abort(.notImplemented) }
             return await root.listRuntimeSessions()
         }
-        admin.delete("sessions", ":id") { req async throws -> HTTPStatus in
+        admin.delete("sessions", ":id") { req async throws -> HTTPResponse.Status in
             try handler.requireAdminAuth(req: req)
             guard let root = handler.store as? InMemoryMockStore, let id = req.parameters.get("id") else {
                 throw Abort(.badRequest)
@@ -176,7 +177,7 @@ extension AdminRouter {
 
 private struct ActivateScenario: Content { let name: String }
 
-private func scenarioAbort(_ error: Error) -> Abort {
+private func scenarioAbort(_ error: any Error) -> Abort {
     switch error {
     case RuntimeScenarioError.invalidOverride(let key):
         return Abort(.badRequest, reason: "Unknown REST endpoint or variant: \(key)")

@@ -4,6 +4,10 @@ This guide documents how to run `moqserver`, configure it, and use its runtime A
 
 ## 1. Running the Server
 
+The server runs on Linux, in the container image, and natively on macOS 27 or later; the macOS
+release archives and a source build on a Mac need macOS 27. On an older Mac, use the container
+image ([Docker usage](#12-docker-usage)).
+
 From source:
 
 ```bash
@@ -512,6 +516,15 @@ admin:
 | `admin.apiKey` | `string` | API key value required for admin routes |
 
 ## 12. Docker Usage
+
+Release images are published as `ghcr.io/arjangconsulting/moqserver/server:<version>`. With no
+arguments, the image serves `/app/project.moqproj` on `0.0.0.0:8080`:
+
+```bash
+docker run --rm -p 8080:8080 \
+  -v "$PWD/my-api.moqproj:/app/project.moqproj:ro" \
+  ghcr.io/arjangconsulting/moqserver/server:<version>
+```
 
 Build and run the server image directly:
 

@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqCore
 @testable import MoqRuntime
@@ -17,12 +18,12 @@ struct RequestQueryParameterTests {
     }
 
     private func query(
-        _ app: Application, _ query: RequestQuery, status: HTTPStatus = .ok
+        _ app: Application, _ query: RequestQuery, status: HTTPResponse.Status = .ok
     ) async throws -> RequestQueryResult? {
         var result: RequestQueryResult?
-        try await app.testing().test(
-            .POST, "/_admin/requests/query", headers: ["Content-Type": "application/json"],
-            body: ByteBuffer(data: try JSONEncoder().encode(query))
+        try await app.test(
+            .post, "/_admin/requests/query", headers: ["Content-Type": "application/json"],
+            body: try JSONEncoder().encode(query)
         ) { res async in
             #expect(res.status == status)
             if res.status == .ok { result = try? res.content.decode(RequestQueryResult.self) }
@@ -31,7 +32,7 @@ struct RequestQueryParameterTests {
     }
 
     private func call(_ app: Application, _ path: String) async throws {
-        try await app.testing().test(.GET, path) { _ async in }
+        try await app.test(.get, path) { _ async in }
     }
 
     @Test("Captures parameters in order, decoded, with repeats and flags")
@@ -65,16 +66,17 @@ struct RequestQueryParameterTests {
     @Test("equals works on an ordinary name that contains a credential word")
     func equalsOnKeyword() async throws {
         let app = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await call(app, "/v1/items?keyword=shoes")
         let result = try #require(
             try await query(app, RequestQuery(query: [QueryPredicate(name: "keyword", equals: "shoes")], times: 1)))
         #expect(result.ok)
-        try await app.asyncShutdown()
     }
 
     @Test("A query predicate tells the filter the app sent from another legal one")
     func matchesByValue() async throws {
         let app = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await call(app, "/v1/items?status=open&page=1")
 
         let done = try #require(
@@ -95,12 +97,12 @@ struct RequestQueryParameterTests {
                     ], times: 1)))
         #expect(open.ok)
         #expect(open.matched.first?.requestQuery?.map(\.name) == ["status", "page"])
-        try await app.asyncShutdown()
     }
 
     @Test("A redacted parameter is matched by fingerprint and never echoed")
     func matchesCredentialByFingerprint() async throws {
         let app = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         try await call(app, "/v1/items?token=abc123")
         let result = try #require(
             try await query(
@@ -113,31 +115,30 @@ struct RequestQueryParameterTests {
         #expect(!wrong.ok)
         #expect(!wrong.message.contains("abc123"))
         #expect(wrong.message.contains("?token=<redacted>"))
-        try await app.asyncShutdown()
     }
 
     @Test("Query predicates fail loudly when they cannot be answered")
     func invalidPredicates() async throws {
         let off = try await makeApp(captureRequestQuery: false)
+        defer { await off.shutdownAfterTest() }
         _ = try await query(off, RequestQuery(query: [QueryPredicate(name: "status")]), status: .conflict)
-        try await off.asyncShutdown()
 
         let app = try await makeApp()
+        defer { await app.shutdownAfterTest() }
         _ = try await query(app, RequestQuery(query: [QueryPredicate(name: "")]), status: .badRequest)
         _ = try await query(
             app, RequestQuery(query: [QueryPredicate(name: "api_key", equals: "x")]), status: .badRequest)
-        try await app.asyncShutdown()
     }
 
     @Test("Rows carry no requestQuery unless capture is on")
     func offByDefault() async throws {
         let app = try await makeApp(captureRequestQuery: false)
+        defer { await app.shutdownAfterTest() }
         try await call(app, "/v1/items?status=open")
-        try await app.testing().test(.GET, "/_admin/requests") { res async in
+        try await app.test(.get, "/_admin/requests") { res async in
             let rows = try? res.content.decode([RequestTrace].self)
             #expect(rows?.count == 1)
             #expect(rows?.first?.requestQuery == nil)
         }
-        try await app.asyncShutdown()
     }
 }

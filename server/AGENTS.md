@@ -9,10 +9,11 @@ For cross-repo workflow and shared expectations, see the root `AGENTS.md`.
 ## Tech Stack
 
 - **Language**: Swift 6.4.4+ (package `swift-tools-version:6.4.4`); CI, releases and the Docker image use Swift 6.4.4
-- **Framework**: Vapor 4.122+ (async/await only — prepared for Vapor 5 migration)
+- **Framework**: Vapor 5.0.0-beta.7 with routing-kit 5.0.0-beta.3, both pinned `exact:` (Vapor with `traits: []`). Dependabot ignores both while they are betas, so move the pins by hand; see "Vapor 5 notes" below
 - **Project Format**: `.moqproj` directory bundles (YAML manifest + endpoint files, parsed with Yams)
 - **CLI**: ArgumentParser (decoupled from Vapor lifecycle)
-- **Runtime**: macOS 15+, Linux
+- **Runtime**: Linux (the main deployment path, including the Docker image), and macOS 27+ for all four binaries (`moqserver`, `moq-author`, `moq-format`, `moq-mcp`), since the package's platform floor is `.macOS(.v27)`, which Vapor 5 needs. Studio bundles `moq-format`, so it needs macOS 27 too. `server/MoqTestSupport` is a separate package and keeps iOS 15 and macOS 12
+- **macOS CI**: hosted `macos-latest` runners are older than macOS 27, so the macOS jobs that build this package run on the runner label in the `MACOS_27_RUNNER` repository variable and are skipped with a notice while it is empty; a release fails its preflight until it is set
 
 ## Build & Test
 
@@ -51,6 +52,7 @@ The server is split into focused Swift package targets (see `Package.swift`):
 | `Run` | `@main` entry point for the `moqserver` binary |
 | `MoqMCP` | MCP server: tools/resources for agent-driven `.moqproj` authoring |
 | `MoqMCPRun` | `@main` entry point for the standalone `moq-mcp` binary |
+| `MoqRuntimeTestSupport` | Test-only request helper over `VaporTesting` for the runtime and integration tests (`app.test`, `app.liveTest`, `TestHeaders`, `shutdownAfterTest()`); no product links it |
 
 Dependency direction: `Run → MoqCLI → MoqRuntime → MoqFormat → MoqCore`, and separately
 `MoqMCPRun → MoqMCP → MoqImport → MoqFormat → MoqCore`. `MoqCLI` does **not** depend on `MoqMCP` —
@@ -182,6 +184,21 @@ table together.
 **Variant selection**: call-count eligibility, then named selection (`X-Mock-Variant` → runtime override → config override), request matching, Accept negotiation, declared default, declaration order. See `../ARCHITECTURE.md` for fallback details.
 
 **Path parameter matching**: OpenAPI-style templates like `/users/{id}` become `:id` parameters in RoutingKit's `TrieRouter` (the router Vapor itself uses), held by `MockRouteTable` so reload can replace it without re-registering Vapor routes. HEAD falls back to the GET route.
+
+### Vapor 5 notes
+
+- Requests are values with no storage, so per-request facts are derived once (`RequestFacts`) and
+  passed along; `buildMockServer` returns the reloader beside the app because the app has nowhere
+  to keep it.
+- Handlers receive an unread body. `MockRouter` and `AddonRouter` buffer it once, up to the route's
+  limit.
+- The HTTP server moves `Host` into the request authority and Vapor 5 does not pass it on, so no
+  handler, rule, capture or `{{baseURL}}` sees `Host` on a real socket. The in-memory transport
+  (`app.test`) hands headers over untouched and hides this; test anything that depends on it with
+  `app.liveTest` or `app.testing(.running)`. `RequestHeaderCaptureTests` records it as a known issue
+  and fails once Vapor exposes the authority.
+- Tests shut an app down with `defer { await app.shutdownAfterTest() }`; Vapor 5 has no
+  `asyncShutdown()`.
 
 ### Key Design Decisions
 

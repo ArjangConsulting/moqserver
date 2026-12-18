@@ -11,6 +11,15 @@ description: Run a .moqproj bundle locally and in CI, point an app or UI test at
 swift run moqserver serve --project path/to/api.moqproj --port 8080
 ```
 
+On a Mac, the `moqserver` binary (built or released) needs macOS 27 or later. On an older Mac, or
+on a CI host without Swift, run the container image; its default command serves
+`/app/project.moqproj` on `0.0.0.0:8080`:
+
+```bash
+docker run --rm -p 8080:8080 -v "$PWD/path/to/api.moqproj:/app/project.moqproj:ro" \
+  ghcr.io/arjangconsulting/moqserver/server:<version>
+```
+
 `serve` validates the project before binding the port — it aborts with the diagnostic list on any
 validation error, so a broken bundle fails at startup, not on the first request. Add
 `--hostname 0.0.0.0` to expose the server to a device or simulator on the same network (moqserver

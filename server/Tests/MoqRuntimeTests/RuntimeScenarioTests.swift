@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqCore
 @testable import MoqRuntime
@@ -73,35 +74,35 @@ struct RuntimeScenarioTests {
     func runtimeAPI() async throws {
         let store = await store()
         let app = try await buildApp(store: store)
-        try await app.testing().test(
-            .PUT, "/_admin/scenarios",
+        defer { await app.shutdownAfterTest() }
+        try await app.test(
+            .put, "/_admin/scenarios",
             beforeRequest: { req async throws in
                 try req.content.encode(RuntimeScenario(name: "failure", overrides: ["GET /users": "error"]))
             }, afterResponse: { res async in #expect(res.status == .noContent) })
         let id = try await store.createRuntimeSession()
-        try await app.testing().test(
-            .PUT, "/_admin/scenario",
+        try await app.test(
+            .put, "/_admin/scenario",
             beforeRequest: { req async throws in
                 req.headers.add(name: "X-Mock-Session", value: id)
                 try req.content.encode(["name": "failure"])
             }, afterResponse: { res async in #expect(res.status == .noContent) })
-        try await app.testing().test(
-            .GET, "/users",
+        try await app.test(
+            .get, "/users",
             beforeRequest: { req async throws in
                 req.headers.add(name: "X-Mock-Session", value: id)
             }, afterResponse: { res async in #expect(res.status == .internalServerError) })
-        try await app.testing().test(.GET, "/users", afterResponse: { res async in #expect(res.status == .ok) })
+        try await app.test(.get, "/users", afterResponse: { res async in #expect(res.status == .ok) })
         let session = try #require(await store.runtimeSession(id))
         let history = await session.recentRequests()
         #expect(history.first?.variant == "error")
         #expect(history.first?.reason == "runtime override")
-        try await app.testing().test(
-            .DELETE, "/_admin/endpoints/GET/users/state",
+        try await app.test(
+            .delete, "/_admin/endpoints/GET/users/state",
             beforeRequest: { req async throws in
                 req.headers.add(name: "X-Mock-Session", value: id)
             }, afterResponse: { res async in #expect(res.status == .ok) })
         #expect(await session.currentCallCount(for: "GET /users") == 0)
-        try await app.asyncShutdown()
     }
 
     @Test("new admin routes enforce configured authentication")
@@ -109,10 +110,10 @@ struct RuntimeScenarioTests {
         let store = await store()
         let config = ServerConfig(admin: .init(bearerToken: "secret"))
         let app = try await buildApp(store: store, config: config)
-        try await app.testing().test(
-            .GET, "/_admin/requests", afterResponse: { res async in #expect(res.status == .unauthorized) })
-        try await app.testing().test(
-            .POST, "/_admin/sessions", afterResponse: { res async in #expect(res.status == .unauthorized) })
-        try await app.asyncShutdown()
+        defer { await app.shutdownAfterTest() }
+        try await app.test(
+            .get, "/_admin/requests", afterResponse: { res async in #expect(res.status == .unauthorized) })
+        try await app.test(
+            .post, "/_admin/sessions", afterResponse: { res async in #expect(res.status == .unauthorized) })
     }
 }

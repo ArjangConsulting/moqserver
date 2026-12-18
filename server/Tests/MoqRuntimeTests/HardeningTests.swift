@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqCore
 @testable import MoqRuntime
@@ -76,9 +77,9 @@ struct AbortHeaderPreservationTests {
         let store = InMemoryMockStore()
         let config = ServerConfig(admin: .init(bearerToken: "admin-token"))
         let app = try await buildApp(store: store, config: config)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
-        try await app.testing().test(.GET, "/_admin/endpoints") { res async in
+        try await app.test(.get, "/_admin/endpoints") { res async in
             #expect(res.status == .unauthorized)
             #expect(res.headers.first(name: "WWW-Authenticate") == "Bearer realm=\"mock-server-admin\"")
         }
@@ -92,12 +93,12 @@ struct AuthorizeEncodingTests {
     func stateIsPercentEncoded() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         let state = "abc def&x=1"
         let encodedState = state.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-        try await app.testing().test(
-            .GET,
+        try await app.test(
+            .get,
             "/_auth/authorize?response_type=code&redirect_uri=http://localhost/callback&state=\(encodedState)"
         ) { res async in
             #expect(res.status == .found)
@@ -113,10 +114,10 @@ struct AuthorizeEncodingTests {
     func invalidRedirectURIRejected() async throws {
         let store = InMemoryMockStore()
         let app = try await buildApp(store: store)
-        defer { Task { try? await app.asyncShutdown() } }
+        defer { await app.shutdownAfterTest() }
 
         let badURI = "ht tp://bad uri".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-        try await app.testing().test(.GET, "/_auth/authorize?response_type=code&redirect_uri=\(badURI)") { res async in
+        try await app.test(.get, "/_auth/authorize?response_type=code&redirect_uri=\(badURI)") { res async in
             #expect(res.status == .badRequest)
         }
     }

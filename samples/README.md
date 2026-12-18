@@ -20,6 +20,15 @@ swift run moqserver serve \
   --port 8080
 ```
 
+Running the server natively on a Mac needs macOS 27 or later. On an older Mac, or without a Swift toolchain, run the container image from the repository root instead (build it with `make docker-build`, or use a release image from `ghcr.io/arjangconsulting/moqserver/server`):
+
+```bash
+docker run --rm -p 8080:8080 \
+  -v "$PWD/samples/server/showcase.moqproj:/app/project.moqproj:ro" \
+  -v "$PWD/samples/server/config.yaml:/app/config.yaml:ro" \
+  moqserver serve --project /app/project.moqproj --config /app/config.yaml --hostname 0.0.0.0 --port 8080
+```
+
 ## Demo scenarios
 
 1. Call `GET /public/health` (basic request).

@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqAddonKit
 @testable import MoqAddons
@@ -62,41 +63,42 @@ struct AddonRuntimeTests {
             ["jwt-claims": .object(["verify_signature": .bool(false)])], environment: AddonEnvironment())
     }
 
-    private func tier(_ res: XCTHTTPResponse) -> String? {
-        (try? JSONSerialization.jsonObject(with: Data(buffer: res.body)) as? [String: String])?["tier"]
+    private func tier(_ res: TestResponse) -> String? {
+        (try? JSONSerialization.jsonObject(with: res.body.data) as? [String: String])?["tier"]
     }
 
     @Test("A claim in the bearer token selects the matching variant")
     func claimSelectsVariant() async throws {
         let app = try await buildApp(store: await store(), addons: try jwtAddons())
+        defer { await app.shutdownAfterTest() }
         let premium = try unsignedToken(["sub": "u-premium", "premium": true])
         let free = try unsignedToken(["sub": "u-free", "premium": false])
 
-        try await app.testing().test(
-            .GET, "/user-access", headers: ["Authorization": "Bearer \(premium)"],
+        try await app.test(
+            .get, "/user-access", headers: ["Authorization": "Bearer \(premium)"],
             afterResponse: { res async in #expect(tier(res) == "premium") })
-        try await app.testing().test(
-            .GET, "/user-access", headers: ["Authorization": "Bearer \(free)"],
+        try await app.test(
+            .get, "/user-access", headers: ["Authorization": "Bearer \(free)"],
             afterResponse: { res async in #expect(tier(res) == "free") })
-        try await app.testing().test(
-            .GET, "/user-access", afterResponse: { res async in #expect(tier(res) == "free") })
-        try await app.asyncShutdown()
+        try await app.test(
+            .get, "/user-access", afterResponse: { res async in #expect(tier(res) == "free") })
     }
 
     @Test("Without the add-on active, an add-on predicate never matches")
     func inactiveAddonNeverMatches() async throws {
         let app = try await buildApp(store: await store())
+        defer { await app.shutdownAfterTest() }
         let premium = try unsignedToken(["sub": "u", "premium": true])
-        try await app.testing().test(
-            .GET, "/user-access", headers: ["Authorization": "Bearer \(premium)"],
+        try await app.test(
+            .get, "/user-access", headers: ["Authorization": "Bearer \(premium)"],
             afterResponse: { res async in #expect(tier(res) == "free") })
-        try await app.asyncShutdown()
     }
 
     @Test("Parallel sessions see only their own token's claims, and history records sub")
     func sessionIsolation() async throws {
         let store = await store()
         let app = try await buildApp(store: store, addons: try jwtAddons())
+        defer { await app.shutdownAfterTest() }
         let sessionA = try await store.createRuntimeSession()
         let sessionB = try await store.createRuntimeSession()
         let tokenA = try unsignedToken(["sub": "alice", "premium": true])
@@ -106,8 +108,8 @@ struct AddonRuntimeTests {
             for (session, token, expected) in [(sessionA, tokenA, "premium"), (sessionB, tokenB, "free")] {
                 group.addTask {
                     for _ in 0..<5 {
-                        try await app.testing().test(
-                            .GET, "/user-access",
+                        try await app.test(
+                            .get, "/user-access",
                             headers: ["Authorization": "Bearer \(token)", "X-Mock-Session": session],
                             afterResponse: { res async in #expect(tier(res) == expected) })
                     }
@@ -122,40 +124,39 @@ struct AddonRuntimeTests {
         #expect(historyA.allSatisfy { $0.addons == ["jwt-claims": ["sub": "alice"]] && $0.variant == "premium" })
         #expect(historyB.allSatisfy { $0.addons == ["jwt-claims": ["sub": "bob"]] && $0.variant == "free" })
         #expect(await store.recentRequests().isEmpty)
-        try await app.asyncShutdown()
     }
 
     @Test("Unmatched requests are annotated too, and rows without facts omit the field")
     func notFoundAnnotated() async throws {
         let store = await store()
         let app = try await buildApp(store: store, addons: try jwtAddons())
+        defer { await app.shutdownAfterTest() }
         let token = try unsignedToken(["sub": "carol"])
-        try await app.testing().test(
-            .GET, "/missing", headers: ["Authorization": "Bearer \(token)"],
+        try await app.test(
+            .get, "/missing", headers: ["Authorization": "Bearer \(token)"],
             afterResponse: { res async in #expect(res.status == .notFound) })
-        try await app.testing().test(.GET, "/user-access", afterResponse: { _ async in })
+        try await app.test(.get, "/user-access", afterResponse: { _ async in })
         let history = await store.recentRequests()
         #expect(history.map(\.addons) == [nil, ["jwt-claims": ["sub": "carol"]]])
 
         let encoded = try JSONEncoder().encode(history[0])
         #expect(!String(decoding: encoded, as: UTF8.self).contains("addons"))
-        try await app.asyncShutdown()
     }
 
     @Test("Add-on routes are mounted under /_addons/<id>/")
     func addonRoutes() async throws {
         let app = try await buildApp(
             store: await store(), addons: ActiveAddons([try EchoAddon(config: .null, environment: AddonEnvironment())]))
-        try await app.testing().test(
-            .POST, "/_addons/echo/echo/hello?q=1",
-            beforeRequest: { req async throws in req.body = ByteBuffer(string: "payload") },
+        defer { await app.shutdownAfterTest() }
+        try await app.test(
+            .post, "/_addons/echo/echo/hello?q=1",
+            beforeRequest: { req async throws in req.body = .init(data: Data(string: "payload")) },
             afterResponse: { res async throws in
                 #expect(res.status == .created)
-                let json = try JSONSerialization.jsonObject(with: Data(buffer: res.body)) as? [String: String]
+                let json = try JSONSerialization.jsonObject(with: res.body.data) as? [String: String]
                 #expect(json == ["path": "/echo/hello", "q": "1", "body": "payload"])
             })
-        try await app.testing().test(
-            .GET, "/_addons/echo/echo/hello", afterResponse: { res async in #expect(res.status == .notFound) })
-        try await app.asyncShutdown()
+        try await app.test(
+            .get, "/_addons/echo/echo/hello", afterResponse: { res async in #expect(res.status == .notFound) })
     }
 }

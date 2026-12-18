@@ -1,8 +1,9 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
-import XCTVapor
 
 @testable import MoqRuntime
 
@@ -10,13 +11,13 @@ struct ServerInfoTests {
     @Test("GET /_admin/version reports the build and every capability")
     func versionRoute() async throws {
         let app = try await buildApp(store: InMemoryMockStore())
-        try await app.testing().test(.GET, "/_admin/version") { res async in
+        defer { await app.shutdownAfterTest() }
+        try await app.test(.get, "/_admin/version") { res async in
             #expect(res.status == .ok)
             let info = try? res.content.decode(ServerInfo.self)
             #expect(info == ServerInfo.current)
             #expect(info?.capabilities.contains("request-query") == true)
         }
-        try await app.asyncShutdown()
     }
 
     @Test("A source build reports itself as unreleased")

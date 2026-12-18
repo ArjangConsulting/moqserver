@@ -1,3 +1,5 @@
+import Configuration
+import Foundation
 import Logging
 import MoqAddonKit
 import MoqAddons
@@ -5,6 +7,13 @@ import MoqCore
 import Vapor
 
 private let bootstrapLogger = Logger(label: "moqserver.runtime.AppBootstrap")
+
+/// A configured application and the runtime handles its owner drives from outside a request.
+public struct MockServer: Sendable {
+    public let app: Application
+    /// Reloads the served project; set when `buildMockServer` was given a `reloadSource`.
+    public let reloader: MockReloader?
+}
 
 /// Configures and returns a Vapor Application ready to serve mock endpoints.
 public func buildApp(
@@ -25,17 +34,48 @@ public func buildApp(
     hostname: String = "127.0.0.1",
     port: Int = 8080
 ) async throws -> Application {
-    bootstrapLogger.info("Building app on \(hostname):\(port)")
-    let executable = ProcessInfo.processInfo.arguments.first ?? "moqserver"
-    let environment = Environment(name: "development", arguments: [executable])
-    let app = try await Application.make(environment)
-    app.http.server.configuration.hostname = hostname
-    app.http.server.configuration.port = port
+    try await buildMockServer(
+        store: store, config: config, authValidator: authValidator, requestValidator: requestValidator,
+        addons: addons, requireSession: requireSession, requestBodyCaptureLimit: requestBodyCaptureLimit,
+        captureRequestHeaders: captureRequestHeaders, captureRequestQuery: captureRequestQuery,
+        credentialNames: credentialNames,
+        maxRequestBodySize: maxRequestBodySize, cors: cors, tls: tls, reloadSource: reloadSource,
+        hostname: hostname, port: port
+    ).app
+}
 
+/// As `buildApp`, also returning the reloader, which Vapor 5 gives an application nowhere to keep.
+public func buildMockServer(
+    store: any MockStoring,
+    config: ServerConfig? = nil,
+    authValidator: (any AuthValidating)? = nil,
+    requestValidator: (any RequestValidating)? = nil,
+    addons: ActiveAddons = .none,
+    requireSession: Bool = false,
+    requestBodyCaptureLimit: Int = 0,
+    captureRequestHeaders: Bool = false,
+    captureRequestQuery: Bool = false,
+    credentialNames: CredentialNames = .builtIn,
+    maxRequestBodySize: Int = MockRouter.defaultMaxBodySize,
+    cors: Bool = false,
+    tls: TLSFiles? = nil,
+    reloadSource: RuntimeProjectSource? = nil,
+    hostname: String = "127.0.0.1",
+    port: Int = 8080
+) async throws -> MockServer {
+    bootstrapLogger.info("Building app on \(hostname):\(port)")
+    var serverConfiguration = ServerConfiguration(address: .hostname(hostname, port: port))
     if let tls {
-        app.http.server.configuration.tlsConfiguration = try tls.serverConfiguration()
+        serverConfiguration.tlsConfiguration = try tls.serverConfiguration()
         bootstrapLogger.info("TLS enabled", metadata: ["certificate": "\(tls.certificatePath)"])
     }
+    // Vapor's default reader takes `--hostname`/`--port` and the `HOSTNAME`/`PORT` environment
+    // variables and applies them over the address above when the server starts. moqserver parses
+    // its own arguments, and a container's `HOSTNAME` is not a bind address, so give it nothing.
+    let app = try Application(
+        .development,
+        configuration: serverConfiguration,
+        configReader: ConfigReader(provider: InMemoryProvider(values: [:])))
 
     // CORS runs outermost so error responses carry the CORS headers too; structured error
     // responses for all unhandled errors come next.
@@ -63,6 +103,7 @@ public func buildApp(
         addons: addons,
         requireSession: requireSession,
         requestBodyCaptureLimit: requestBodyCaptureLimit,
+        fallbackAuthority: "\(hostname):\(port)",
         captureRequestHeaders: captureRequestHeaders,
         captureRequestQuery: captureRequestQuery,
         credentialNames: runtimeCredentialNames
@@ -79,7 +120,6 @@ public func buildApp(
     if let reloadSource, let root = store as? InMemoryMockStore {
         reloader = MockReloader(
             store: root, table: table, source: reloadSource, credentialNames: runtimeCredentialNames)
-        app.storage[MockReloaderKey.self] = reloader
     }
 
     let adminHandler = AdminHandler(
@@ -93,16 +133,5 @@ public func buildApp(
     router.registerRoutes(on: app)
 
     bootstrapLogger.info("App configured: auth, add-on, admin, and mock routes registered")
-    return app
-}
-
-private struct MockReloaderKey: StorageKey {
-    typealias Value = MockReloader
-}
-
-extension Application {
-    /// Reloads the served project; set when `buildApp` was given a `reloadSource`.
-    public var mockReloader: MockReloader? {
-        storage[MockReloaderKey.self]
-    }
+    return MockServer(app: app, reloader: reloader)
 }

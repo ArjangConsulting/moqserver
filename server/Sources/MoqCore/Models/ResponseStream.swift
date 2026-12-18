@@ -37,7 +37,8 @@ public struct ResponseStream: Codable, Equatable, Sendable {
     public enum Failure: Error, Equatable { case invalidConfiguration, simulatedDisconnect }
 
     /// Waits only between writes; cancellation and writer failures stop delivery immediately.
-    public func deliver(
+    /// Runs on the caller's executor, so `write` may capture a writer that is not `Sendable`.
+    nonisolated(nonsending) public func deliver(
         _ body: Data,
         write: (Data) async throws -> Void,
         sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }

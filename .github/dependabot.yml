@@ -15,6 +15,12 @@ updates:
     patterns:
       - '*'
     multi-ecosystem-group: dependencies
+    # Vapor 5 and its routing-kit are pinned exactly to beta releases. Auto-merge takes major
+    # updates, so a new beta would otherwise land on a green Linux run alone. Move these pins by
+    # hand, and drop this rule once both have stable releases.
+    ignore:
+      - dependency-name: github.com/vapor/vapor
+      - dependency-name: github.com/vapor/routing-kit
   - package-ecosystem: docker
     directory: /server
     patterns:

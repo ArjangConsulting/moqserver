@@ -1,4 +1,6 @@
 import Foundation
+import HTTPTypes
+import MoqRuntimeTestSupport
 import Testing
 import Vapor
 import VaporTesting
@@ -12,8 +14,8 @@ private func graphQLEndpoint(operation: EndpointOperation, variants: [ResponseVa
         operation: operation)
 }
 
-private func graphQLBody(_ operationName: String) -> ByteBuffer {
-    ByteBuffer(string: #"{"query":"query \#(operationName) { x }","operationName":"\#(operationName)"}"#)
+private func graphQLBody(_ operationName: String) -> Data {
+    Data(string: #"{"query":"query \#(operationName) { x }","operationName":"\#(operationName)"}"#)
 }
 
 @Suite("GraphQL per-operation runtime state")
@@ -42,46 +44,46 @@ struct GraphQLOperationStateTests {
     func separateCallCounts() async throws {
         let store = await store()
         let app = try await buildApp(store: store)
-        let json: HTTPHeaders = ["Content-Type": "application/json"]
-        try await app.testing().test(.POST, "/graphql", headers: json, body: graphQLBody("GetUser")) { res async in
+        defer { await app.shutdownAfterTest() }
+        let json: TestHeaders = ["Content-Type": "application/json"]
+        try await app.test(.post, "/graphql", headers: json, body: graphQLBody("GetUser")) { res async in
             #expect(res.body.string == "user-1")
         }
-        try await app.testing().test(.POST, "/graphql", headers: json, body: graphQLBody("GetCart")) { res async in
+        try await app.test(.post, "/graphql", headers: json, body: graphQLBody("GetCart")) { res async in
             #expect(res.body.string == "cart-1")
         }
         #expect(await store.currentCallCount(for: "POST /graphql#GetUser") == 1)
         #expect(await store.currentCallCount(for: "POST /graphql#GetCart") == 1)
         #expect(await store.currentCallCount(for: "POST /graphql") == 0)
-        try await app.asyncShutdown()
     }
 
     @Test("An admin override addressed with ?operation= affects only that operation")
     func perOperationOverride() async throws {
         let store = await store()
         let app = try await buildApp(store: store)
-        let json: HTTPHeaders = ["Content-Type": "application/json"]
-        try await app.testing().test(
-            .PUT, "/_admin/endpoints/POST/graphql/variant?operation=GetUser", headers: json,
-            body: ByteBuffer(string: #"{"variant":"error"}"#)
+        defer { await app.shutdownAfterTest() }
+        let json: TestHeaders = ["Content-Type": "application/json"]
+        try await app.test(
+            .put, "/_admin/endpoints/POST/graphql/variant?operation=GetUser", headers: json,
+            body: Data(string: #"{"variant":"error"}"#)
         ) { res async in
             #expect(res.status == .ok)
         }
-        try await app.testing().test(.POST, "/graphql", headers: json, body: graphQLBody("GetUser")) { res async in
+        try await app.test(.post, "/graphql", headers: json, body: graphQLBody("GetUser")) { res async in
             #expect(res.status == .internalServerError)
         }
-        try await app.testing().test(.POST, "/graphql", headers: json, body: graphQLBody("GetCart")) { res async in
+        try await app.test(.post, "/graphql", headers: json, body: graphQLBody("GetCart")) { res async in
             #expect(res.status == .ok)
         }
-        try await app.testing().test(.GET, "/_admin/endpoints") { res async in
-            let items = try? JSONDecoder().decode([EndpointListItem].self, from: Data(buffer: res.body))
+        try await app.test(.get, "/_admin/endpoints") { res async in
+            let items = try? JSONDecoder().decode([EndpointListItem].self, from: res.body.data)
             #expect(items?.map(\.key) == ["POST /graphql#GetCart", "POST /graphql#GetUser"])
             #expect(items?.first { $0.operation == "GetUser" }?.activeVariant == "error")
         }
-        try await app.testing().test(.GET, "/_admin/endpoints/POST/graphql") { res async in
+        try await app.test(.get, "/_admin/endpoints/POST/graphql") { res async in
             #expect(res.status == .notFound)
             #expect(res.body.string.contains("?operation="))
         }
-        try await app.asyncShutdown()
     }
 
     @Test("Runtime scenarios accept GraphQL operation keys")
@@ -114,15 +116,15 @@ struct NestedAPIKeyAuthTests {
             makeTestEndpoint(
                 method: .get, path: "/secure", auth: .allOf([.bearer, .apiKey(headerName: "X-API-Key")])))
         let app = try await buildApp(store: store, config: config)
-        try await app.testing().test(
-            .GET, "/secure", headers: ["Authorization": "Bearer valid-bearer", "X-API-Key": "valid-key"]
+        defer { await app.shutdownAfterTest() }
+        try await app.test(
+            .get, "/secure", headers: ["Authorization": "Bearer valid-bearer", "X-API-Key": "valid-key"]
         ) { res async in
             #expect(res.status == .ok)
         }
-        try await app.testing().test(.GET, "/secure", headers: ["Authorization": "Bearer valid-bearer"]) { res async in
+        try await app.test(.get, "/secure", headers: ["Authorization": "Bearer valid-bearer"]) { res async in
             #expect(res.status == .unauthorized)
         }
-        try await app.asyncShutdown()
     }
 
     @Test("anyOf(bearer, apiKey) accepts the key alone")
@@ -132,13 +134,13 @@ struct NestedAPIKeyAuthTests {
             makeTestEndpoint(
                 method: .get, path: "/secure", auth: .anyOf([.bearer, .apiKey(headerName: "X-API-Key")])))
         let app = try await buildApp(store: store, config: config)
-        try await app.testing().test(.GET, "/secure", headers: ["X-API-Key": "valid-key"]) { res async in
+        defer { await app.shutdownAfterTest() }
+        try await app.test(.get, "/secure", headers: ["X-API-Key": "valid-key"]) { res async in
             #expect(res.status == .ok)
         }
-        try await app.testing().test(.GET, "/secure", headers: ["X-API-Key": "wrong"]) { res async in
+        try await app.test(.get, "/secure", headers: ["X-API-Key": "wrong"]) { res async in
             #expect(res.status == .unauthorized)
         }
-        try await app.asyncShutdown()
     }
 }
 
@@ -152,10 +154,10 @@ struct AcceptFallbackTests {
                 method: .delete, path: "/items/{id}",
                 variants: [ResponseVariant(name: "deleted", isDefault: true, statusCode: HTTPStatusCode(code: 204))]))
         let app = try await buildApp(store: store)
-        try await app.testing().test(.DELETE, "/items/1", headers: ["Accept": "text/html"]) { res async in
+        defer { await app.shutdownAfterTest() }
+        try await app.test(.delete, "/items/1", headers: ["Accept": "text/html"]) { res async in
             #expect(res.status == .noContent)
         }
-        try await app.asyncShutdown()
     }
 
     @Test("A variant without Content-Type is acceptable, but q=0 still excludes it")
@@ -166,13 +168,13 @@ struct AcceptFallbackTests {
                 method: .get, path: "/blob",
                 variants: [ResponseVariant(name: "raw", headers: [], body: Data("bytes".utf8))]))
         let app = try await buildApp(store: store)
-        try await app.testing().test(.GET, "/blob", headers: ["Accept": "application/xml"]) { res async in
+        defer { await app.shutdownAfterTest() }
+        try await app.test(.get, "/blob", headers: ["Accept": "application/xml"]) { res async in
             #expect(res.status == .ok)
         }
-        try await app.testing().test(.GET, "/blob", headers: ["Accept": "*/*;q=0"]) { res async in
+        try await app.test(.get, "/blob", headers: ["Accept": "*/*;q=0"]) { res async in
             #expect(res.status == .notAcceptable)
         }
-        try await app.asyncShutdown()
     }
 }
 
@@ -219,19 +221,19 @@ struct RuntimeSessionExpiryTests {
         let store = InMemoryMockStore()
         await store.configureSessionExpiry(idleTimeout: nil)
         let app = try await buildApp(store: store)
+        defer { await app.shutdownAfterTest() }
         let id = try await store.createRuntimeSession()
-        try await app.testing().test(.GET, "/_admin/sessions") { res async in
-            let sessions = try? JSONDecoder().decode([RuntimeSessionInfo].self, from: Data(buffer: res.body))
+        try await app.test(.get, "/_admin/sessions") { res async in
+            let sessions = try? JSONDecoder().decode([RuntimeSessionInfo].self, from: res.body.data)
             #expect(sessions?.map(\.id) == [id])
             #expect(sessions?.first?.expiresAt == nil)
         }
         for _ in 1..<InMemoryMockStore.maxRuntimeSessions { _ = try await store.createRuntimeSession() }
-        try await app.testing().test(.POST, "/_admin/sessions") { res async in
+        try await app.test(.post, "/_admin/sessions") { res async in
             #expect(res.status == .conflict)
-            let body = try? JSONDecoder().decode(ErrorResponse.self, from: Data(buffer: res.body))
+            let body = try? JSONDecoder().decode(ErrorResponse.self, from: res.body.data)
             #expect(body?.code == "conflict")
         }
-        try await app.asyncShutdown()
     }
 }
 
@@ -269,6 +271,7 @@ struct ProjectReloadTests {
         for item in original { await store.register(item) }
         let source = Source(RuntimeProjectSnapshot(endpoints: original, scenarios: [:]))
         let app = try await buildApp(store: store, reloadSource: { try source.load() })
+        defer { await app.shutdownAfterTest() }
         let session = try await store.createRuntimeSession()
         await store.setVariantOverride(for: "GET /users", variant: "empty")
         await store.setVariantOverride(for: "GET /legacy", variant: "b")
@@ -277,21 +280,20 @@ struct ProjectReloadTests {
             RuntimeProjectSnapshot(
                 endpoints: [endpoint("/users", variants: ["default", "empty"]), endpoint("/orders")],
                 scenarios: ["empty-users": ["GET /users": "empty"]]))
-        try await app.testing().test(.POST, "/_admin/reload") { res async in
+        try await app.test(.post, "/_admin/reload") { res async in
             #expect(res.status == .ok)
-            let summary = try? JSONDecoder().decode(ReloadSummary.self, from: Data(buffer: res.body))
+            let summary = try? JSONDecoder().decode(ReloadSummary.self, from: res.body.data)
             #expect(summary?.endpoints == 2)
             #expect(summary?.sessions == 1)
             #expect(summary?.warnings == ["[global] dropped variant override GET /legacy → b"])
         }
-        try await app.testing().test(.GET, "/orders") { res async in #expect(res.status == .ok) }
-        try await app.testing().test(.GET, "/legacy") { res async in #expect(res.status == .notFound) }
-        try await app.testing().test(.GET, "/users") { res async in #expect(res.body.string == "empty") }
-        try await app.testing().test(.GET, "/orders", headers: ["X-Mock-Session": session]) { res async in
+        try await app.test(.get, "/orders") { res async in #expect(res.status == .ok) }
+        try await app.test(.get, "/legacy") { res async in #expect(res.status == .notFound) }
+        try await app.test(.get, "/users") { res async in #expect(res.body.string == "empty") }
+        try await app.test(.get, "/orders", headers: ["X-Mock-Session": session]) { res async in
             #expect(res.status == .ok)
         }
         #expect(await store.allScenarios().map(\.name) == ["empty-users"])
-        try await app.asyncShutdown()
     }
 
     @Test("A failed reload keeps serving the previous project")
@@ -301,11 +303,11 @@ struct ProjectReloadTests {
         let source = Source(RuntimeProjectSnapshot(endpoints: [endpoint("/users")], scenarios: [:]))
         source.fail(Broken())
         let app = try await buildApp(store: store, reloadSource: { try source.load() })
-        try await app.testing().test(.POST, "/_admin/reload") { res async in
-            #expect(res.status == .unprocessableEntity)
+        defer { await app.shutdownAfterTest() }
+        try await app.test(.post, "/_admin/reload") { res async in
+            #expect(res.status == .unprocessableContent)
         }
-        try await app.testing().test(.GET, "/users") { res async in #expect(res.status == .ok) }
-        try await app.asyncShutdown()
+        try await app.test(.get, "/users") { res async in #expect(res.status == .ok) }
     }
 
     @Test("A reload applies the bundle's new credential names to request capture")
@@ -314,7 +316,8 @@ struct ProjectReloadTests {
         await store.register(endpoint("/users"))
         let source = Source(RuntimeProjectSnapshot(endpoints: [endpoint("/users")], scenarios: [:]))
         let app = try await buildApp(store: store, captureRequestHeaders: true, reloadSource: { try source.load() })
-        try await app.testing().test(.GET, "/users", headers: ["X-Session-Ref": "ref-1"]) { _ async in }
+        defer { await app.shutdownAfterTest() }
+        try await app.test(.get, "/users", headers: ["X-Session-Ref": "ref-1"]) { _ async in }
         #expect(
             await store.recentRequests().first?.requestHeaders?.first { $0.name == "x-session-ref" }?.value == "ref-1")
 
@@ -322,21 +325,20 @@ struct ProjectReloadTests {
             RuntimeProjectSnapshot(
                 endpoints: [endpoint("/users")], scenarios: [:],
                 credentialNames: CredentialNames(extraHeaders: ["X-Session-Ref"])))
-        try await app.testing().test(.POST, "/_admin/reload") { res async in #expect(res.status == .ok) }
-        try await app.testing().test(.GET, "/users", headers: ["X-Session-Ref": "ref-2"]) { _ async in }
+        try await app.test(.post, "/_admin/reload") { res async in #expect(res.status == .ok) }
+        try await app.test(.get, "/users", headers: ["X-Session-Ref": "ref-2"]) { _ async in }
         let header = await store.recentRequests().first?.requestHeaders?.first { $0.name == "x-session-ref" }
         #expect(header?.redacted == true)
         #expect(header?.value == nil)
-        try await app.asyncShutdown()
     }
 
     @Test("Without a reload source the route answers 501")
     func reloadUnavailable() async throws {
         let app = try await buildApp(store: InMemoryMockStore())
-        try await app.testing().test(.POST, "/_admin/reload") { res async in
+        defer { await app.shutdownAfterTest() }
+        try await app.test(.post, "/_admin/reload") { res async in
             #expect(res.status == .notImplemented)
         }
-        try await app.asyncShutdown()
     }
 }
 
