@@ -193,10 +193,12 @@ table together.
 - Handlers receive an unread body. `MockRouter` and `AddonRouter` buffer it once, up to the route's
   limit.
 - The HTTP server moves `Host` into the request authority and Vapor 5 does not pass it on, so no
-  handler, rule, capture or `{{baseURL}}` sees `Host` on a real socket. The in-memory transport
-  (`app.test`) hands headers over untouched and hides this; test anything that depends on it with
-  `app.liveTest` or `app.testing(.running)`. `RequestHeaderCaptureTests` records it as a known issue
-  and fails once Vapor exposes the authority.
+  handler, rule or capture sees `Host` on a real socket. The in-memory transport (`app.test`) hands
+  headers over untouched and hides this; test anything that depends on it with `app.liveTest` or
+  `app.testing(.running)`. `RequestHeaderCaptureTests` records it as a known issue and fails once
+  Vapor exposes the authority. Each `app.liveTest` starts and stops its own server, and a second one
+  on the same app fails with `CancellationError`: send several requests inside one
+  `app.testing(.running) { client in ... }`.
 - Tests shut an app down with `defer { await app.shutdownAfterTest() }`; Vapor 5 has no
   `asyncShutdown()`.
 
