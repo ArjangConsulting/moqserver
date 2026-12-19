@@ -5,11 +5,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.moqserver.studio.data.AISettings
@@ -111,6 +113,36 @@ class PreferencesProviderFormTest {
 			assertEquals("anthropic-draft", settings?.anthropic?.defaultModel)
 			assertEquals("", settings?.anthropic?.apiKey)
 		}
+	}
+
+	@Test
+	fun `a blank key on a hosted provider is flagged as required before any edit`() {
+		showAIPreferences()
+		selectProvider("OpenAI")
+
+		compose.waitForText(REQUIRED)
+		compose.onNodeWithText(API_KEY).performScrollTo().performTextReplacement("typed-secret")
+		compose.onNodeWithText(REQUIRED).assertDoesNotExist()
+	}
+
+	@Test
+	fun `an empty focused base URL shows no scheme placeholder`() {
+		showAIPreferences()
+
+		compose.onNodeWithText(BASE_URL).performScrollTo().performClick()
+		compose.onNodeWithText(BASE_URL).performTextReplacement("")
+		compose.onNodeWithText(BASE_URL).assertIsFocused()
+		compose.waitForText(REQUIRED)
+		compose.onNodeWithText("https://").assertDoesNotExist()
+	}
+
+	@Test
+	fun `the IME action moves from the base URL to the model field`() {
+		showAIPreferences()
+
+		compose.onNodeWithText(BASE_URL).performScrollTo().performClick()
+		compose.onNodeWithText(BASE_URL).performImeAction()
+		compose.onNodeWithText(DEFAULT_MODEL).assertIsFocused()
 	}
 
 	private fun showAIPreferences(settings: AISettings = AISettings(), onSave: (AISettings) -> Unit = {}) {
