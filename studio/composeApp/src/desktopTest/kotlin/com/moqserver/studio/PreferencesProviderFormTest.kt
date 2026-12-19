@@ -2,8 +2,13 @@ package com.moqserver.studio
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -14,6 +19,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Density
 import com.moqserver.studio.data.AISettings
 import com.moqserver.studio.data.AnthropicSettings
 import com.moqserver.studio.data.OpenAISettings
@@ -180,4 +187,45 @@ class PreferencesProviderFormTest {
 		const val HIDE = "Hide"
 		const val SAVE = "Save AI Settings"
 	}
+}
+
+@OptIn(ExperimentalTestApi::class)
+class PreferencesProviderFormReachabilityTest {
+	@Test
+	fun testAndSaveAreReachableInShortWindow() {
+		runDesktopComposeUiTest(800, 300) {
+			assertProviderActionsReachable(fontScale = 1f)
+		}
+	}
+
+	@Test
+	fun testAndSaveAreReachableInShortWindowAtDoubleFontScale() {
+		runDesktopComposeUiTest(800, 300) {
+			assertProviderActionsReachable(fontScale = 2f)
+		}
+	}
+}
+
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.assertProviderActionsReachable(fontScale: Float) {
+	var tests = 0
+	var saves = 0
+	setContent {
+		val density = LocalDensity.current
+		CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = fontScale)) {
+			StudioTheme(themeMode = StudioThemeMode.LIGHT) {
+				PreferencesScreen(
+					state = PreferencesState(StudioThemeMode.LIGHT, AISettings()),
+					onThemeModeChange = {},
+					onSaveAISettings = { saves++ },
+					onTestAIProvider = { _, _, _ -> tests++ },
+				)
+			}
+		}
+	}
+	onNodeWithText("AI").assertIsDisplayed().performClick()
+	onNodeWithText("Test Connection").performScrollTo().assertIsDisplayed().performClick()
+	onNodeWithText("Save AI Settings").performScrollTo().assertIsDisplayed().performClick()
+	assertEquals(1, tests)
+	assertEquals(1, saves)
 }
