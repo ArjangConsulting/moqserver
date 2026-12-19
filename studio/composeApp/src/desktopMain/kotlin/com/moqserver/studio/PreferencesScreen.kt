@@ -1,16 +1,13 @@
 package com.moqserver.studio
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,6 +31,7 @@ import io.github.maniramezan.kmpcomponents.FormTextField
 import io.github.maniramezan.kmpcomponents.PrimaryButton
 import io.github.maniramezan.kmpcomponents.ProviderConfigurationForm
 import io.github.maniramezan.kmpcomponents.ProviderConfigurationLabels
+import io.github.maniramezan.kmpcomponents.ScrollableForm
 import io.github.maniramezan.kmpcomponents.SecondaryButton
 import io.github.maniramezan.kmpcomponents.SectionCard
 import io.github.maniramezan.kmpcomponents.SegmentedControl
@@ -155,7 +153,11 @@ fun PreferencesScreen(
 				}
 			}
 			ThemeVerticalDivider(Modifier.fillMaxHeight())
-			Box(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(StudioDimens.xl)) {
+			ScrollableForm(
+				modifier = Modifier.weight(1f),
+				contentPadding = PaddingValues(StudioDimens.xl),
+				verticalArrangement = Arrangement.Top,
+			) {
 				AdaptiveContentContainer {
 					when (selectedSection) {
 						PreferencesSection.GENERAL -> GeneralPreferencesPane(
