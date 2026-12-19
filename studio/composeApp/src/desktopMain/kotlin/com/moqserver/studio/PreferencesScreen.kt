@@ -29,6 +29,7 @@ import io.github.maniramezan.kmpcomponents.CheckStatusLabels
 import io.github.maniramezan.kmpcomponents.CheckStatusRow
 import io.github.maniramezan.kmpcomponents.FormTextField
 import io.github.maniramezan.kmpcomponents.PrimaryButton
+import io.github.maniramezan.kmpcomponents.ProviderConfigurationField
 import io.github.maniramezan.kmpcomponents.ProviderConfigurationForm
 import io.github.maniramezan.kmpcomponents.ProviderConfigurationLabels
 import io.github.maniramezan.kmpcomponents.ScrollableForm
@@ -92,6 +93,8 @@ private object PreferencesStrings {
 	const val SAVE_HAR = "Save HAR Import Settings"
 }
 
+private val liveErrorFields = setOf(ProviderConfigurationField.BASE_URL, ProviderConfigurationField.MODEL)
+
 private enum class PreferencesSection { GENERAL, AI }
 
 /** The base URL has no placeholder: a fixed scheme hint would be wrong for local providers served over plain HTTP. */
@@ -103,7 +106,7 @@ private val providerLabels = ProviderConfigurationLabels(
 	invalidUrlError = PreferencesStrings.INVALID_URL,
 	showSecret = PreferencesStrings.SHOW,
 	hideSecret = PreferencesStrings.HIDE,
-	baseUrlPlaceholder = "",
+	baseUrlPlaceholder = null,
 )
 
 enum class AIProviderTab(val id: String, val label: String) {
@@ -284,7 +287,7 @@ private fun AIPreferencesPane(
 					onStateChange = { onDraftChange(draft.withProviderConfiguration(selectedProvider, it)) },
 					mode = mode,
 					modifier = Modifier.fillMaxWidth(),
-					showValidationErrors = configuration.showsFieldErrors(mode),
+					showErrorsFor = liveErrorFields,
 					labels = providerLabels,
 				)
 			}

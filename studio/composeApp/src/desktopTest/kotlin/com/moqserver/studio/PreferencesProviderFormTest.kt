@@ -8,12 +8,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -134,9 +136,20 @@ class PreferencesProviderFormTest {
 
 		compose.onNodeWithText(BASE_URL).performScrollTo().replaceTextVerified("not-a-url")
 		compose.waitForText(INVALID_URL)
-		compose.onNodeWithText(REQUIRED).assertExists()
+		compose.onNodeWithText(REQUIRED).assertDoesNotExist()
+		compose.onNodeWithText(TEST_CONNECTION).performScrollTo().assertIsNotEnabled()
 		compose.onNodeWithText(BASE_URL).performScrollTo().replaceTextVerified("https://api.example.test")
 		compose.onNodeWithText(REQUIRED).assertDoesNotExist()
+	}
+
+	@Test
+	fun `a blank model flags only the model beside a blank key`() {
+		showAIPreferences()
+		selectProvider("OpenAI")
+
+		compose.onNodeWithText(DEFAULT_MODEL).performScrollTo().replaceTextVerified("")
+		compose.waitForText(REQUIRED)
+		compose.onAllNodesWithText(REQUIRED).assertCountEquals(1)
 	}
 
 	@Test
