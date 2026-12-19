@@ -14,6 +14,7 @@ slf4j = "2.0.20"
 detekt = "1.23.8"
 kover = "0.9.11"
 testcommons = "0.4.0"
+navigationevent = "1.1.0"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -45,6 +46,7 @@ kenwork-network-core = { module = "io.github.maniramezan.kenwork:network-core", 
 credential-keychain = { module = "io.github.maniramezan:credential-keychain-kotlin", version = "0.1.1" }
 testcommons-compose = { module = "io.github.maniramezan.testcommons:compose", version.ref = "testcommons" }
 testcommons-core = { module = "io.github.maniramezan.testcommons:core", version.ref = "testcommons" }
+navigationevent-compose = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version.ref = "navigationevent" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

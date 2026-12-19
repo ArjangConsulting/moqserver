@@ -71,6 +71,7 @@ kotlin {
             dependencies {
                 implementation(kotlin("test"))
                 implementation(libs.testcommons.compose)
+                implementation(libs.navigationevent.compose)
             }
         }
     }
