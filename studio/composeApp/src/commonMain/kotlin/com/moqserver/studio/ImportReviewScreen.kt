@@ -64,6 +64,7 @@ import io.github.maniramezan.kmpcomponents.ThemeIconButton
 import io.github.maniramezan.kmpcomponents.ThemeTextButton
 import io.github.maniramezan.kmpcomponents.ThemeTriStateCheckbox
 import io.github.maniramezan.kmpcomponents.TonalBadge
+import io.github.maniramezan.kmpcomponents.focusNextOnTab
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 
@@ -823,6 +824,7 @@ internal fun SingleEndpointAIDialog(
 			onClick = onDismiss,
 		),
 		bodyScroll = ThemeDialogBodyScroll.DIALOG,
+		supportingText = ImportReviewStrings.DIALOG_GENERATE_ENDPOINT_SUBTITLE,
 	) {
 		Row(
 			verticalAlignment = Alignment.CenterVertically,
@@ -834,11 +836,6 @@ internal fun SingleEndpointAIDialog(
 				style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
 			)
 		}
-		Text(
-			text = ImportReviewStrings.DIALOG_GENERATE_ENDPOINT_SUBTITLE,
-			style = MaterialTheme.typography.bodySmall,
-			color = MaterialTheme.colorScheme.onSurfaceVariant,
-		)
 		FormTextField(
 			value = hint,
 			onValueChange = { hint = it },
@@ -847,7 +844,7 @@ internal fun SingleEndpointAIDialog(
 			modifier = Modifier.fillMaxWidth().heightIn(
 				min = StudioDimens.multilineFieldMinHeight,
 				max = StudioDimens.multilineFieldMaxHeight,
-			),
+			).focusNextOnTab(),
 			singleLine = false,
 		)
 	}
@@ -882,12 +879,8 @@ internal fun BulkAIDialog(
 			onClick = onDismiss,
 		),
 		bodyScroll = ThemeDialogBodyScroll.CALLER,
+		supportingText = ImportReviewStrings.DIALOG_BULK_SUBTITLE,
 	) {
-		Text(
-			text = ImportReviewStrings.DIALOG_BULK_SUBTITLE,
-			style = MaterialTheme.typography.bodySmall,
-			color = MaterialTheme.colorScheme.onSurfaceVariant,
-		)
 		LazyColumn(
 			modifier = Modifier
 				.weight(1f, fill = false)
@@ -919,7 +912,7 @@ internal fun BulkAIDialog(
 							modifier = Modifier.fillMaxWidth().heightIn(
 								min = StudioDimens.multilineFieldMinHeight,
 								max = StudioDimens.multilineFieldMaxHeight,
-							),
+							).focusNextOnTab(),
 							label = ImportReviewStrings.AI_CONTEXT_HINT_LABEL,
 							singleLine = false,
 						)

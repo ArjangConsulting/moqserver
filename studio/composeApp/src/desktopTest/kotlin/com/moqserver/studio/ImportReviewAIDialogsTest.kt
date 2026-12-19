@@ -6,9 +6,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToKeyAction
@@ -19,10 +23,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import com.moqserver.studio.domain.ImportEndpointEntry
@@ -196,6 +202,45 @@ class ImportReviewAIDialogsTest {
 			runOnIdle { assertEquals(ENDPOINT_COUNT, generated?.size) }
 		}
 
+	@Test
+	fun `single endpoint dialog lists the title, the subtitle and the endpoint in that vertical order`() =
+		runDesktopComposeUiTest(width = SHORT_WINDOW_WIDTH, height = LARGE_FONT_WINDOW_HEIGHT) {
+			setContent { Themed { SingleEndpointAIDialog(entry(path = "/items"), {}, {}) } }
+			val titleTop = onNodeWithText(TITLE).fetchSemanticsNode().boundsInRoot.top
+			val subtitleTop = onNodeWithText(SINGLE_SUBTITLE).fetchSemanticsNode().boundsInRoot.top
+			val pathTop = onNodeWithText("/items").fetchSemanticsNode().boundsInRoot.top
+			val fieldTop = onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.top
+			assertTrue(titleTop < subtitleTop)
+			assertTrue(subtitleTop < pathTop)
+			assertTrue(pathTop < fieldTop)
+		}
+
+	@Test
+	fun `single endpoint dialog moves focus from the hint field to cancel on tab without inserting a tab`() =
+		runDesktopComposeUiTest(width = SHORT_WINDOW_WIDTH, height = LARGE_FONT_WINDOW_HEIGHT) {
+			setContent { Themed { SingleEndpointAIDialog(entry(path = "/items", hint = "Return XML"), {}, {}) } }
+			onNode(hasSetTextAction()).performClick()
+			onNode(hasSetTextAction()).assertIsFocused()
+			onNode(hasSetTextAction()).performKeyInput { pressKey(Key.Tab) }
+			assertEquals("Return XML", editableText(onNode(hasSetTextAction())))
+			onNode(hasText(CANCEL) and hasClickAction()).assertIsFocused()
+		}
+
+	@Test
+	fun `bulk dialog moves focus from the first hint field to the second on tab without changing the text`() =
+		runDesktopComposeUiTest(width = SHORT_WINDOW_WIDTH, height = LARGE_FONT_WINDOW_HEIGHT) {
+			val entries = listOf(entry(path = "/first", hint = "First hint"), entry(path = "/second", hint = "Second hint"))
+			setContent { Themed { BulkAIDialog(entries, {}, {}) } }
+			onAllNodes(hasSetTextAction())[0].performClick()
+			onAllNodes(hasSetTextAction())[0].assertIsFocused()
+			onAllNodes(hasSetTextAction())[0].performKeyInput { pressKey(Key.Tab) }
+			assertEquals("First hint", editableText(onAllNodes(hasSetTextAction())[0]))
+			onAllNodes(hasSetTextAction())[1].assertIsFocused()
+		}
+
+	private fun editableText(node: SemanticsNodeInteraction): String =
+		node.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
 	@Composable
 	private fun Themed(fontScale: Float = 1f, content: @Composable () -> Unit) {
 		CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = fontScale)) {
@@ -214,6 +259,7 @@ class ImportReviewAIDialogsTest {
 		const val GENERATE = "Generate"
 		const val GENERATE_ALL = "Generate AI Mocks"
 		const val CANCEL = "Cancel"
+				const val SINGLE_SUBTITLE = "Optionally provide extra context to guide the AI generation."
 		const val ENDPOINT_COUNT = 8
 		const val SHORT_WINDOW_WIDTH = 800
 		const val SHORT_WINDOW_HEIGHT = 300
