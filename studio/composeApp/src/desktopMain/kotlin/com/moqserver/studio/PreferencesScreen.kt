@@ -284,7 +284,7 @@ private fun AIPreferencesPane(
 					onStateChange = { onDraftChange(draft.withProviderConfiguration(selectedProvider, it)) },
 					mode = mode,
 					modifier = Modifier.fillMaxWidth(),
-					showValidationErrors = true,
+					showValidationErrors = configuration.showsFieldErrors(mode),
 					labels = providerLabels,
 				)
 			}

@@ -65,4 +65,22 @@ class ProviderConfigurationMappingTest {
 		assertEquals(blankKey, AIProviderTab.OLLAMA.configuration(roundTripped))
 		assertFalse(storedKey.toString().contains("stored-secret"))
 	}
+
+	@Test
+	fun `field errors show for an invalid URL or model but never for a blank key alone`() {
+		val settings = AISettings()
+		val openai = AIProviderTab.OPENAI
+		val hosted = openai.configuration(settings)
+		val hostedMode = openai.configurationMode()
+
+		assertFalse(hosted.showsFieldErrors(hostedMode))
+		assertFalse(hosted.copy(apiKey = "typed-secret").showsFieldErrors(hostedMode))
+		assertTrue(hosted.copy(baseUrl = "invalid").showsFieldErrors(hostedMode))
+		assertTrue(hosted.copy(model = "").showsFieldErrors(hostedMode))
+		assertTrue(hosted.copy(apiKey = "typed-secret", model = "").showsFieldErrors(hostedMode))
+
+		val ollama = AIProviderTab.OLLAMA
+		assertFalse(ollama.configuration(settings).showsFieldErrors(ollama.configurationMode()))
+		assertTrue(ollama.configuration(settings).copy(baseUrl = "").showsFieldErrors(ollama.configurationMode()))
+	}
 }

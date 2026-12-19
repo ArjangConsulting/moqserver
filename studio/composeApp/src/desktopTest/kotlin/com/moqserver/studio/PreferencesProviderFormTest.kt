@@ -116,12 +116,19 @@ class PreferencesProviderFormTest {
 	}
 
 	@Test
-	fun `a blank key on a hosted provider is flagged as required before any edit`() {
+	fun `a blank key alone shows no error but still blocks testing`() {
 		showAIPreferences()
 		selectProvider("OpenAI")
 
-		compose.waitForText(REQUIRED)
-		compose.onNodeWithText(API_KEY).performScrollTo().performTextReplacement("typed-secret")
+		compose.onNodeWithText(API_KEY).performScrollTo().assertExists()
+		compose.onNodeWithText(REQUIRED).assertDoesNotExist()
+		compose.onNodeWithText(TEST_CONNECTION).performScrollTo().assertIsNotEnabled()
+		compose.onNodeWithText(TEST_DISABLED_HINT).assertExists()
+
+		compose.onNodeWithText(BASE_URL).performScrollTo().replaceTextVerified("not-a-url")
+		compose.waitForText(INVALID_URL)
+		compose.onNodeWithText(REQUIRED).assertExists()
+		compose.onNodeWithText(BASE_URL).performScrollTo().replaceTextVerified("https://api.example.test")
 		compose.onNodeWithText(REQUIRED).assertDoesNotExist()
 	}
 

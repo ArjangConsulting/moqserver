@@ -2,9 +2,11 @@ package com.moqserver.studio
 
 import com.moqserver.studio.data.AISettings
 import io.github.maniramezan.kmpcomponents.ApiKeyRequirement
+import io.github.maniramezan.kmpcomponents.ProviderConfigurationField
 import io.github.maniramezan.kmpcomponents.ProviderConfigurationMode
 import io.github.maniramezan.kmpcomponents.ProviderConfigurationState
 import io.github.maniramezan.kmpcomponents.ProviderIdentitySource
+import io.github.maniramezan.kmpcomponents.validate
 
 /**
  * The fields the provider form shows and validation checks. The provider is picked outside the form, and the
@@ -14,6 +16,14 @@ internal fun AIProviderTab.configurationMode(): ProviderConfigurationMode = Prov
 	identity = ProviderIdentitySource.EXTERNAL,
 	apiKey = if (this == AIProviderTab.OLLAMA) ApiKeyRequirement.HIDDEN else ApiKeyRequirement.REQUIRED,
 )
+
+/**
+ * Whether the provider form shows its field errors. A blank key alone never turns them on, so an untouched hosted
+ * provider shows no error; the Test Connection hint covers it. The form shows all errors or none, so once the base
+ * URL or model is invalid a blank key is flagged too.
+ */
+internal fun ProviderConfigurationState.showsFieldErrors(mode: ProviderConfigurationMode): Boolean =
+	validate(mode).keys.any { it != ProviderConfigurationField.API_KEY }
 
 internal fun AIProviderTab.configuration(settings: AISettings): ProviderConfigurationState = when (this) {
 	AIProviderTab.OLLAMA -> ProviderConfigurationState(label, settings.ollama.baseUrl, settings.ollama.defaultModel)
