@@ -166,9 +166,9 @@ private fun VariantEditingControls(
 	val referenceNameInvalid = variant.referenceName.isNotBlank() && !isValidReferenceName(variant.referenceName)
 	val referenceNameConflict = variant.referenceName.isNotBlank() && variant.referenceName in siblingReferenceNames
 	val statusError = variant.status !in 100..599
-	var pendingReferenceUpdate by remember(variant.referenceName, variant.name) { mutableStateOf<String?>(null) }
-	var showReferenceSyncDialog by remember(variant.referenceName, variant.name) { mutableStateOf(false) }
-	var rememberDecision by remember(variant.referenceName, variant.name) { mutableStateOf(false) }
+	var pendingReferenceUpdate by remember(endpoint.id, variant.referenceName) { mutableStateOf<String?>(null) }
+	var showReferenceSyncDialog by remember(endpoint.id, variant.referenceName) { mutableStateOf(false) }
+	var rememberDecision by remember(endpoint.id, variant.referenceName) { mutableStateOf(false) }
 	var nameFieldFocused by remember { mutableStateOf(false) }
 
 	fun applyNameUpdate(updatedName: String, updatedReferenceName: String = variant.referenceName) {
@@ -192,12 +192,12 @@ private fun VariantEditingControls(
 					existingReferenceNames = siblingReferenceNames + variant.referenceName,
 					preference = variantReferenceSyncPreference,
 				)
-				if (result.shouldPrompt) {
+				if (result.shouldPrompt || pendingReferenceUpdate != null) {
 					pendingReferenceUpdate = syncedVariantReferenceName(
 						newName = updatedName,
 						currentReferenceName = variant.referenceName,
 						existingReferenceNames = siblingReferenceNames + variant.referenceName,
-					)
+					).takeIf { it != variant.referenceName }
 					onUpdate(variant.copy(name = updatedName))
 				} else {
 					pendingReferenceUpdate = null
