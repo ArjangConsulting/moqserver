@@ -3,20 +3,27 @@ package com.moqserver.studio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Density
 import io.github.maniramezan.testcommons.compose.ThemedComposeRule
 import org.junit.Rule
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class ImportFromURLDialogLayoutTest {
 	@get:Rule
@@ -104,5 +111,35 @@ class ImportFromURLDialogLayoutTest {
 		show(ImportFromURLState(url = "localhost"))
 		compose.onNodeWithText("Enter a valid spec URL").assertExists()
 		compose.onNodeWithText("Import").assertIsNotEnabled()
+	}
+
+	@OptIn(ExperimentalTestApi::class)
+	@Test
+	fun `url field and authentication card share the same edges`() = runDesktopComposeUiTest(width = 1200, height = 900) {
+		setContent {
+			StudioTheme(themeMode = StudioThemeMode.LIGHT) { Dialog(ImportFromURLState(url = validUrl), Calls()) }
+		}
+		val field = onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+		val card = onNode(hasClickAction() and hasText("Authentication")).getUnclippedBoundsInRoot()
+		assertEquals(field.left, card.left)
+		assertEquals(field.right, card.right)
+	}
+
+	@OptIn(ExperimentalTestApi::class)
+	@Test
+	fun `actions and loading text stay reachable at double font scale in a short window`() = runDesktopComposeUiTest(
+		width = 700,
+		height = 320,
+	) {
+		setContent {
+			StudioTheme(themeMode = StudioThemeMode.LIGHT) {
+				CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+					Dialog(ImportFromURLState(url = validUrl, authType = URLAuthType.BASIC, loading = true), Calls())
+				}
+			}
+		}
+		onNodeWithText("Import").assertIsDisplayed()
+		onNodeWithText("Cancel").assertIsDisplayed()
+		onNodeWithText("Fetching spec...").performScrollTo().assertIsDisplayed()
 	}
 }

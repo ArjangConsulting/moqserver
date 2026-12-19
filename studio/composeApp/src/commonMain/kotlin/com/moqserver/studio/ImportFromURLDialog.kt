@@ -2,7 +2,7 @@ package com.moqserver.studio
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -150,7 +150,7 @@ internal fun ImportFromURLDialog(
 			placeholder = ImportURLStrings.URL_PLACEHOLDER,
 			supportingText = ImportURLStrings.URL_HELPER,
 			errorText = if (state.url.isNotBlank() && !isUrlValid) ImportURLStrings.INVALID_URL else null,
-			modifier = Modifier.width(StudioDimens.dialogContentWidth),
+			modifier = Modifier.fillMaxWidth(),
 			enabled = !state.loading,
 			keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
 			keyboardActions = keyboardActions,
