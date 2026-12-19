@@ -106,7 +106,7 @@ class ImportReviewAIDialogsTest {
 		compose.onNodeWithText("/third").assertExists()
 		compose.onNodeWithText("/skipped").assertDoesNotExist()
 		compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("Third hint")
-		compose.onNode(hasText(TITLE) and hasClickAction()).performClick()
+		compose.onNode(hasText(GENERATE_ALL) and hasClickAction()).performClick()
 		compose.runOnIdle { assertEquals(mapOf(0 to "First hint", 2 to "Third hint"), generated) }
 	}
 
@@ -130,12 +130,12 @@ class ImportReviewAIDialogsTest {
 			val entries = (1..ENDPOINT_COUNT).map { entry(path = "/items/$it") }
 			setContent { Themed { BulkAIDialog(entries, {}, {}) } }
 			onAllNodesWithText(TITLE).onFirst().assertIsDisplayed()
-			onNode(hasText(TITLE) and hasClickAction()).assertIsDisplayed()
+			onNode(hasText(GENERATE_ALL) and hasClickAction()).assertIsDisplayed()
 			onNode(hasText(CANCEL) and hasClickAction()).assertIsDisplayed()
 			onNode(hasScrollToKeyAction()).performScrollToKey(ENDPOINT_COUNT - 1)
 			onNodeWithText("/items/$ENDPOINT_COUNT").assertIsDisplayed()
 			onAllNodesWithText(TITLE).onFirst().assertIsDisplayed()
-			onNode(hasText(TITLE) and hasClickAction()).assertIsDisplayed()
+			onNode(hasText(GENERATE_ALL) and hasClickAction()).assertIsDisplayed()
 			onNode(hasText(CANCEL) and hasClickAction()).assertIsDisplayed()
 		}
 
@@ -165,7 +165,34 @@ class ImportReviewAIDialogsTest {
 			onNode(hasText(CANCEL) and hasClickAction()).assertIsDisplayed()
 			onNode(hasScrollToKeyAction()).performScrollToKey(ENDPOINT_COUNT - 1)
 			onNodeWithText("/items/$ENDPOINT_COUNT").assertIsDisplayed()
-			onNode(hasText(TITLE) and hasClickAction()).assertIsDisplayed().performClick()
+			onNode(hasText(GENERATE_ALL) and hasClickAction()).assertIsDisplayed().performClick()
+			runOnIdle { assertEquals(ENDPOINT_COUNT, generated?.size) }
+		}
+
+	@Test
+	fun `single endpoint dialog keeps the field and both actions reachable at double font scale in a short window`() =
+		runDesktopComposeUiTest(width = SHORT_WINDOW_WIDTH, height = SHORT_WINDOW_HEIGHT) {
+			var generated: String? = null
+			setContent {
+				Themed(fontScale = DOUBLE_FONT_SCALE) {
+					SingleEndpointAIDialog(entry(path = "/items", hint = "Return XML"), {}, { generated = it })
+				}
+			}
+			onNode(hasSetTextAction()).performScrollTo().assertIsDisplayed()
+			onNode(hasText(CANCEL) and hasClickAction()).assertIsDisplayed()
+			onNode(hasText(GENERATE) and hasClickAction()).assertIsDisplayed().performClick()
+			runOnIdle { assertEquals("Return XML", generated) }
+		}
+
+	@Test
+	fun `bulk dialog keeps the title and both actions reachable at double font scale in a short window`() =
+		runDesktopComposeUiTest(width = SHORT_WINDOW_WIDTH, height = SHORT_WINDOW_HEIGHT) {
+			var generated: Map<Int, String>? = null
+			val entries = (1..ENDPOINT_COUNT).map { entry(path = "/items/$it") }
+			setContent { Themed(fontScale = DOUBLE_FONT_SCALE) { BulkAIDialog(entries, {}, { generated = it }) } }
+			onAllNodesWithText(TITLE).onFirst().assertIsDisplayed()
+			onNode(hasText(CANCEL) and hasClickAction()).assertIsDisplayed()
+			onNode(hasText(GENERATE_ALL) and hasClickAction()).assertIsDisplayed().performClick()
 			runOnIdle { assertEquals(ENDPOINT_COUNT, generated?.size) }
 		}
 
@@ -185,6 +212,7 @@ class ImportReviewAIDialogsTest {
 	private companion object {
 		const val TITLE = "Generate AI Mocks"
 		const val GENERATE = "Generate"
+		const val GENERATE_ALL = "Generate AI Mocks"
 		const val CANCEL = "Cancel"
 		const val ENDPOINT_COUNT = 8
 		const val SHORT_WINDOW_WIDTH = 800
