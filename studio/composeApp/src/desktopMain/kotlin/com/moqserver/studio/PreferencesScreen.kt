@@ -1,16 +1,13 @@
 package com.moqserver.studio
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,16 +23,16 @@ import com.moqserver.studio.data.AISettings
 import com.moqserver.studio.data.HARImportSettings
 import com.moqserver.studio.designsystem.toSharedThemeMode
 import io.github.maniramezan.kmpcomponents.AdaptiveContentContainer
+import io.github.maniramezan.kmpcomponents.ApiKeyRequirement
 import io.github.maniramezan.kmpcomponents.CheckStatus
 import io.github.maniramezan.kmpcomponents.CheckStatusLabels
 import io.github.maniramezan.kmpcomponents.CheckStatusRow
 import io.github.maniramezan.kmpcomponents.FormTextField
 import io.github.maniramezan.kmpcomponents.PrimaryButton
-import io.github.maniramezan.kmpcomponents.ProviderConfigurationError
-import io.github.maniramezan.kmpcomponents.ProviderConfigurationField
-import io.github.maniramezan.kmpcomponents.ProviderConfigurationState
+import io.github.maniramezan.kmpcomponents.ProviderConfigurationForm
+import io.github.maniramezan.kmpcomponents.ProviderConfigurationLabels
+import io.github.maniramezan.kmpcomponents.ScrollableForm
 import io.github.maniramezan.kmpcomponents.SecondaryButton
-import io.github.maniramezan.kmpcomponents.SecretTextField
 import io.github.maniramezan.kmpcomponents.SectionCard
 import io.github.maniramezan.kmpcomponents.SegmentedControl
 import io.github.maniramezan.kmpcomponents.SidebarItem
@@ -45,7 +42,6 @@ import io.github.maniramezan.kmpcomponents.ThemeModeSelector
 import io.github.maniramezan.kmpcomponents.ThemeSwitch
 import io.github.maniramezan.kmpcomponents.ThemeVerticalDivider
 import io.github.maniramezan.kmpcomponents.isValid
-import io.github.maniramezan.kmpcomponents.validate
 
 private object PreferencesStrings {
 	const val TITLE = "Preferences"
@@ -98,6 +94,18 @@ private object PreferencesStrings {
 
 private enum class PreferencesSection { GENERAL, AI }
 
+/** The base URL has no placeholder: a fixed scheme hint would be wrong for local providers served over plain HTTP. */
+private val providerLabels = ProviderConfigurationLabels(
+	baseUrl = PreferencesStrings.BASE_URL,
+	model = PreferencesStrings.DEFAULT_MODEL,
+	apiKey = PreferencesStrings.API_KEY,
+	requiredError = PreferencesStrings.REQUIRED,
+	invalidUrlError = PreferencesStrings.INVALID_URL,
+	showSecret = PreferencesStrings.SHOW,
+	hideSecret = PreferencesStrings.HIDE,
+	baseUrlPlaceholder = "",
+)
+
 enum class AIProviderTab(val id: String, val label: String) {
 	OLLAMA("ollama", PreferencesStrings.OLLAMA_TITLE),
 	OPENAI("openai", PreferencesStrings.OPENAI_TITLE),
@@ -145,7 +153,11 @@ fun PreferencesScreen(
 				}
 			}
 			ThemeVerticalDivider(Modifier.fillMaxHeight())
-			Box(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(StudioDimens.xl)) {
+			ScrollableForm(
+				modifier = Modifier.weight(1f),
+				contentPadding = PaddingValues(StudioDimens.xl),
+				verticalArrangement = Arrangement.Top,
+			) {
 				AdaptiveContentContainer {
 					when (selectedSection) {
 						PreferencesSection.GENERAL -> GeneralPreferencesPane(
@@ -251,8 +263,9 @@ private fun AIPreferencesPane(
 	onSave: () -> Unit,
 ) {
 	val configuration = selectedProvider.configuration(draft)
-	val apiKeyRequired = selectedProvider != AIProviderTab.OLLAMA
-	val canTest = configuration.isValid(apiKeyRequired)
+	val mode = selectedProvider.configurationMode()
+	val apiKeyRequired = mode.apiKey == ApiKeyRequirement.REQUIRED
+	val canTest = configuration.isValid(mode)
 	Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.xl)) {
 		Text(PreferencesStrings.AI_TITLE, style = MaterialTheme.typography.headlineSmall)
 		Text(PreferencesStrings.AI_SUBTITLE, style = MaterialTheme.typography.bodyMedium)
@@ -266,10 +279,13 @@ private fun AIPreferencesPane(
 			description = if (apiKeyRequired) PreferencesStrings.OPENAI_SUBTITLE else PreferencesStrings.OLLAMA_SUBTITLE,
 		) {
 			key(selectedProvider) {
-				ProviderFields(
-					configuration = configuration,
-					apiKeyRequired = apiKeyRequired,
-					onChange = { onDraftChange(draft.withProviderConfiguration(selectedProvider, it)) },
+				ProviderConfigurationForm(
+					state = configuration,
+					onStateChange = { onDraftChange(draft.withProviderConfiguration(selectedProvider, it)) },
+					mode = mode,
+					modifier = Modifier.fillMaxWidth(),
+					showValidationErrors = configuration.showsFieldErrors(mode),
+					labels = providerLabels,
 				)
 			}
 			Text(providerHint(selectedProvider), style = MaterialTheme.typography.bodySmall)
@@ -287,44 +303,6 @@ private fun AIPreferencesPane(
 		}
 		PrimaryButton(text = PreferencesStrings.SAVE_AI, onClick = onSave)
 	}
-}
-
-@Composable
-private fun ProviderFields(
-	configuration: ProviderConfigurationState,
-	apiKeyRequired: Boolean,
-	onChange: (ProviderConfigurationState) -> Unit,
-) {
-	val errors = configuration.validate(apiKeyRequired)
-	FormTextField(
-		value = configuration.baseUrl,
-		onValueChange = { onChange(configuration.copy(baseUrl = it)) },
-		label = PreferencesStrings.BASE_URL,
-		modifier = Modifier.fillMaxWidth(),
-		errorText = errors[ProviderConfigurationField.BASE_URL]?.let(::providerErrorLabel),
-	)
-	FormTextField(
-		value = configuration.model,
-		onValueChange = { onChange(configuration.copy(model = it)) },
-		label = PreferencesStrings.DEFAULT_MODEL,
-		modifier = Modifier.fillMaxWidth(),
-		errorText = errors[ProviderConfigurationField.MODEL]?.let(::providerErrorLabel),
-	)
-	if (apiKeyRequired) {
-		SecretTextField(
-			value = configuration.apiKey,
-			onValueChange = { onChange(configuration.copy(apiKey = it)) },
-			label = PreferencesStrings.API_KEY,
-			modifier = Modifier.fillMaxWidth(),
-			showLabel = PreferencesStrings.SHOW,
-			hideLabel = PreferencesStrings.HIDE,
-		)
-	}
-}
-
-private fun providerErrorLabel(error: ProviderConfigurationError): String = when (error) {
-	ProviderConfigurationError.REQUIRED -> PreferencesStrings.REQUIRED
-	ProviderConfigurationError.INVALID_URL -> PreferencesStrings.INVALID_URL
 }
 
 private fun providerHint(provider: AIProviderTab): String = when (provider) {
