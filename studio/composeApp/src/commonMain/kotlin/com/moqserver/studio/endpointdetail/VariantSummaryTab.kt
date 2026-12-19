@@ -19,6 +19,7 @@ import io.github.maniramezan.kmpcomponents.ThemeCard
 import io.github.maniramezan.kmpcomponents.ThemeCheckbox
 import io.github.maniramezan.kmpcomponents.ThemeDialog
 import io.github.maniramezan.kmpcomponents.ThemeDialogAction
+import io.github.maniramezan.kmpcomponents.ThemeDialogActionEmphasis
 import io.github.maniramezan.kmpcomponents.ThemeDialogBodyScroll
 import io.github.maniramezan.kmpcomponents.ThemeSwitch
 import io.github.maniramezan.kmpcomponents.ThemeTextButton
@@ -287,6 +288,7 @@ private fun VariantEditingControls(
 					showReferenceSyncDialog = false
 					rememberDecision = false
 				},
+				emphasis = ThemeDialogActionEmphasis.TEXT,
 			),
 			dismissAction = ThemeDialogAction(
 				label = VariantSummaryStrings.KEEP_REFERENCE,
@@ -298,6 +300,7 @@ private fun VariantEditingControls(
 					showReferenceSyncDialog = false
 					rememberDecision = false
 				},
+				emphasis = ThemeDialogActionEmphasis.TEXT,
 			),
 			bodyScroll = ThemeDialogBodyScroll.DIALOG,
 		) {
