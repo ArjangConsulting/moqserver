@@ -2,10 +2,16 @@ package com.moqserver.studio
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -13,8 +19,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Density
 import com.moqserver.studio.domain.ImportEndpointEntry
 import com.moqserver.studio.domain.ParsedEndpoint
 import io.github.maniramezan.testcommons.compose.ThemedComposeRule
@@ -24,6 +34,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalTestApi::class)
 class ImportReviewAIDialogsTest {
 	@get:Rule
 	val compose = ThemedComposeRule(theme = { content ->
@@ -113,6 +124,58 @@ class ImportReviewAIDialogsTest {
 		compose.onAllNodesWithText(TITLE).onFirst().assertExists()
 	}
 
+	@Test
+	fun `bulk dialog keeps the title and both actions on screen while the list scrolls in a short window`() =
+		runDesktopComposeUiTest(width = SHORT_WINDOW_WIDTH, height = SHORT_WINDOW_HEIGHT) {
+			val entries = (1..ENDPOINT_COUNT).map { entry(path = "/items/$it") }
+			setContent { Themed { BulkAIDialog(entries, {}, {}) } }
+			onAllNodesWithText(TITLE).onFirst().assertIsDisplayed()
+			onNode(hasText(TITLE) and hasClickAction()).assertIsDisplayed()
+			onNode(hasText(CANCEL) and hasClickAction()).assertIsDisplayed()
+			onNode(hasScrollToKeyAction()).performScrollToKey(ENDPOINT_COUNT - 1)
+			onNodeWithText("/items/$ENDPOINT_COUNT").assertIsDisplayed()
+			onAllNodesWithText(TITLE).onFirst().assertIsDisplayed()
+			onNode(hasText(TITLE) and hasClickAction()).assertIsDisplayed()
+			onNode(hasText(CANCEL) and hasClickAction()).assertIsDisplayed()
+		}
+
+	@Test
+	fun `single endpoint dialog keeps every element reachable at double font scale`() =
+		runDesktopComposeUiTest(width = SHORT_WINDOW_WIDTH, height = LARGE_FONT_WINDOW_HEIGHT) {
+			var generated: String? = null
+			setContent {
+				Themed(fontScale = DOUBLE_FONT_SCALE) {
+					SingleEndpointAIDialog(entry(path = "/items", hint = "Return XML"), {}, { generated = it })
+				}
+			}
+			onNodeWithText("/items").performScrollTo().assertIsDisplayed()
+			onNode(hasSetTextAction()).performScrollTo().assertIsDisplayed()
+			onNode(hasText(CANCEL) and hasClickAction()).assertIsDisplayed()
+			onNode(hasText(GENERATE) and hasClickAction()).assertIsDisplayed().performClick()
+			runOnIdle { assertEquals("Return XML", generated) }
+		}
+
+	@Test
+	fun `bulk dialog keeps every entry and both actions reachable at double font scale`() =
+		runDesktopComposeUiTest(width = SHORT_WINDOW_WIDTH, height = LARGE_FONT_WINDOW_HEIGHT) {
+			var generated: Map<Int, String>? = null
+			val entries = (1..ENDPOINT_COUNT).map { entry(path = "/items/$it") }
+			setContent { Themed(fontScale = DOUBLE_FONT_SCALE) { BulkAIDialog(entries, {}, { generated = it }) } }
+			onAllNodesWithText(TITLE).onFirst().assertIsDisplayed()
+			onNode(hasText(CANCEL) and hasClickAction()).assertIsDisplayed()
+			onNode(hasScrollToKeyAction()).performScrollToKey(ENDPOINT_COUNT - 1)
+			onNodeWithText("/items/$ENDPOINT_COUNT").assertIsDisplayed()
+			onNode(hasText(TITLE) and hasClickAction()).assertIsDisplayed().performClick()
+			runOnIdle { assertEquals(ENDPOINT_COUNT, generated?.size) }
+		}
+
+	@Composable
+	private fun Themed(fontScale: Float = 1f, content: @Composable () -> Unit) {
+		CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = fontScale)) {
+			StudioTheme(themeMode = StudioThemeMode.LIGHT) { Surface(Modifier.fillMaxSize()) { content() } }
+		}
+	}
+
 	private fun entry(path: String = "/items", hint: String = "", accepted: Boolean = true) = ImportEndpointEntry(
 		endpoint = ParsedEndpoint(method = "GET", path = path, responses = emptyList()),
 		accepted = accepted,
@@ -123,5 +186,10 @@ class ImportReviewAIDialogsTest {
 		const val TITLE = "Generate AI Mocks"
 		const val GENERATE = "Generate"
 		const val CANCEL = "Cancel"
+		const val ENDPOINT_COUNT = 8
+		const val SHORT_WINDOW_WIDTH = 800
+		const val SHORT_WINDOW_HEIGHT = 300
+		const val LARGE_FONT_WINDOW_HEIGHT = 600
+		const val DOUBLE_FONT_SCALE = 2f
 	}
 }
