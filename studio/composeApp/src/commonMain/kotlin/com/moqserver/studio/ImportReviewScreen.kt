@@ -18,7 +18,6 @@ import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.ArrowDropUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -58,6 +57,9 @@ import io.github.maniramezan.kmpcomponents.SectionCard
 import io.github.maniramezan.kmpcomponents.StatusMessage
 import io.github.maniramezan.kmpcomponents.StatusTone
 import io.github.maniramezan.kmpcomponents.ThemeCheckbox
+import io.github.maniramezan.kmpcomponents.ThemeDialog
+import io.github.maniramezan.kmpcomponents.ThemeDialogAction
+import io.github.maniramezan.kmpcomponents.ThemeDialogBodyScroll
 import io.github.maniramezan.kmpcomponents.ThemeIconButton
 import io.github.maniramezan.kmpcomponents.ThemeTextButton
 import io.github.maniramezan.kmpcomponents.ThemeTriStateCheckbox
@@ -801,7 +803,7 @@ private fun ImportAIProviderSelector(
 }
 
 @Composable
-private fun SingleEndpointAIDialog(
+internal fun SingleEndpointAIDialog(
 	entry: ImportEndpointEntry,
 	onDismiss: () -> Unit,
 	onGenerate: (hint: String) -> Unit,
@@ -809,60 +811,50 @@ private fun SingleEndpointAIDialog(
 	var hint by remember { mutableStateOf(entry.aiContextHint) }
 	val endpoint = entry.endpoint
 
-	AlertDialog(
+	ThemeDialog(
+		title = ImportReviewStrings.DIALOG_GENERATE_TITLE,
 		onDismissRequest = onDismiss,
-		title = {
-			Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.xs)) {
-				Text(ImportReviewStrings.DIALOG_GENERATE_TITLE)
-				Row(
-					verticalAlignment = Alignment.CenterVertically,
-					horizontalArrangement = Arrangement.spacedBy(StudioDimens.s),
-				) {
-					MethodBadge(endpoint.method)
-					Text(
-						text = endpoint.path,
-						style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-					)
-				}
-			}
-		},
-		text = {
-			Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.m)) {
-				Text(
-					text = ImportReviewStrings.DIALOG_GENERATE_ENDPOINT_SUBTITLE,
-					style = MaterialTheme.typography.bodySmall,
-					color = MaterialTheme.colorScheme.onSurfaceVariant,
-				)
-				FormTextField(
-					value = hint,
-					onValueChange = { hint = it },
-					label = ImportReviewStrings.AI_CONTEXT_HINT_LABEL,
-					placeholder = ImportReviewStrings.AI_CONTEXT_HINT_PLACEHOLDER,
-					modifier = Modifier.fillMaxWidth().heightIn(
-						min = StudioDimens.multilineFieldMinHeight,
-						max = StudioDimens.multilineFieldMaxHeight,
-					),
-					singleLine = false,
-				)
-			}
-		},
-		confirmButton = {
-			PrimaryButton(
-				text = ImportReviewStrings.GENERATE,
-				onClick = { onGenerate(hint) },
+		confirmAction = ThemeDialogAction(
+			label = ImportReviewStrings.GENERATE,
+			onClick = { onGenerate(hint) },
+		),
+		dismissAction = ThemeDialogAction(
+			label = ImportReviewStrings.CANCEL,
+			onClick = onDismiss,
+		),
+		bodyScroll = ThemeDialogBodyScroll.DIALOG,
+	) {
+		Row(
+			verticalAlignment = Alignment.CenterVertically,
+			horizontalArrangement = Arrangement.spacedBy(StudioDimens.s),
+		) {
+			MethodBadge(endpoint.method)
+			Text(
+				text = endpoint.path,
+				style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
 			)
-		},
-		dismissButton = {
-			SecondaryButton(
-				text = ImportReviewStrings.CANCEL,
-				onClick = onDismiss,
-			)
-		},
-	)
+		}
+		Text(
+			text = ImportReviewStrings.DIALOG_GENERATE_ENDPOINT_SUBTITLE,
+			style = MaterialTheme.typography.bodySmall,
+			color = MaterialTheme.colorScheme.onSurfaceVariant,
+		)
+		FormTextField(
+			value = hint,
+			onValueChange = { hint = it },
+			label = ImportReviewStrings.AI_CONTEXT_HINT_LABEL,
+			placeholder = ImportReviewStrings.AI_CONTEXT_HINT_PLACEHOLDER,
+			modifier = Modifier.fillMaxWidth().heightIn(
+				min = StudioDimens.multilineFieldMinHeight,
+				max = StudioDimens.multilineFieldMaxHeight,
+			),
+			singleLine = false,
+		)
+	}
 }
 
 @Composable
-private fun BulkAIDialog(
+internal fun BulkAIDialog(
 	entries: List<ImportEndpointEntry>,
 	onDismiss: () -> Unit,
 	onGenerate: (hints: Map<Int, String>) -> Unit,
@@ -878,65 +870,62 @@ private fun BulkAIDialog(
 		}
 	}
 
-	AlertDialog(
+	ThemeDialog(
+		title = ImportReviewStrings.DIALOG_GENERATE_TITLE,
 		onDismissRequest = onDismiss,
-		title = { Text(ImportReviewStrings.DIALOG_GENERATE_TITLE) },
-		text = {
-			Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.m)) {
-				Text(
-					text = ImportReviewStrings.DIALOG_BULK_SUBTITLE,
-					style = MaterialTheme.typography.bodySmall,
-					color = MaterialTheme.colorScheme.onSurfaceVariant,
-				)
-				LazyColumn(
-					modifier = Modifier.heightIn(max = StudioDimens.dialogListMaxHeight).fillMaxWidth(),
-					verticalArrangement = Arrangement.spacedBy(StudioDimens.m),
-				) {
-					for (index in acceptedIndices) {
-						val entry = entries[index]
-						item(key = index) {
-							Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.xs)) {
-								Row(
-									verticalAlignment = Alignment.CenterVertically,
-									horizontalArrangement = Arrangement.spacedBy(StudioDimens.s),
-								) {
-									MethodBadge(entry.endpoint.method)
-									Text(
-										text = entry.endpoint.path,
-										style = MaterialTheme.typography.bodySmall.copy(
-											fontFamily = FontFamily.Monospace,
-										),
-										modifier = Modifier.weight(1f),
-									)
-								}
-								FormTextField(
-									value = hints[index].orEmpty(),
-									onValueChange = { hints[index] = it },
-									placeholder = ImportReviewStrings.AI_CONTEXT_HINT_PLACEHOLDER,
-									modifier = Modifier.fillMaxWidth().heightIn(
-										min = StudioDimens.multilineFieldMinHeight,
-										max = StudioDimens.multilineFieldMaxHeight,
-									),
-									label = ImportReviewStrings.AI_CONTEXT_HINT_LABEL,
-									singleLine = false,
-								)
-							}
+		confirmAction = ThemeDialogAction(
+			label = ImportReviewStrings.GENERATE_ALL,
+			onClick = { onGenerate(hints.toMap()) },
+		),
+		dismissAction = ThemeDialogAction(
+			label = ImportReviewStrings.CANCEL,
+			onClick = onDismiss,
+		),
+		bodyScroll = ThemeDialogBodyScroll.CALLER,
+	) {
+		Text(
+			text = ImportReviewStrings.DIALOG_BULK_SUBTITLE,
+			style = MaterialTheme.typography.bodySmall,
+			color = MaterialTheme.colorScheme.onSurfaceVariant,
+		)
+		LazyColumn(
+			modifier = Modifier
+				.weight(1f, fill = false)
+				.heightIn(max = StudioDimens.dialogListMaxHeight)
+				.fillMaxWidth(),
+			verticalArrangement = Arrangement.spacedBy(StudioDimens.m),
+		) {
+			for (index in acceptedIndices) {
+				val entry = entries[index]
+				item(key = index) {
+					Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.xs)) {
+						Row(
+							verticalAlignment = Alignment.CenterVertically,
+							horizontalArrangement = Arrangement.spacedBy(StudioDimens.s),
+						) {
+							MethodBadge(entry.endpoint.method)
+							Text(
+								text = entry.endpoint.path,
+								style = MaterialTheme.typography.bodySmall.copy(
+									fontFamily = FontFamily.Monospace,
+								),
+								modifier = Modifier.weight(1f),
+							)
 						}
+						FormTextField(
+							value = hints[index].orEmpty(),
+							onValueChange = { hints[index] = it },
+							placeholder = ImportReviewStrings.AI_CONTEXT_HINT_PLACEHOLDER,
+							modifier = Modifier.fillMaxWidth().heightIn(
+								min = StudioDimens.multilineFieldMinHeight,
+								max = StudioDimens.multilineFieldMaxHeight,
+							),
+							label = ImportReviewStrings.AI_CONTEXT_HINT_LABEL,
+							singleLine = false,
+						)
 					}
 				}
 			}
-		},
-		confirmButton = {
-			PrimaryButton(
-				text = ImportReviewStrings.GENERATE_ALL,
-				onClick = { onGenerate(hints.toMap()) },
-			)
-		},
-		dismissButton = {
-			SecondaryButton(
-				text = ImportReviewStrings.CANCEL,
-				onClick = onDismiss,
-			)
-		},
-	)
+		}
+	}
 }
