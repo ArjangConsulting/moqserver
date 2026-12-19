@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import io.github.maniramezan.testcommons.compose.ThemedComposeRule
 import org.junit.Rule
 import kotlin.test.Test
@@ -123,6 +124,16 @@ class ImportFromURLDialogLayoutTest {
 		val card = onNode(hasClickAction() and hasText("Authentication")).getUnclippedBoundsInRoot()
 		assertEquals(field.left, card.left)
 		assertEquals(field.right, card.right)
+	}
+
+	@OptIn(ExperimentalTestApi::class)
+	@Test
+	fun `url field keeps its width in a large window`() = runDesktopComposeUiTest(width = 1200, height = 900) {
+		setContent {
+			StudioTheme(themeMode = StudioThemeMode.LIGHT) { Dialog(ImportFromURLState(url = validUrl), Calls()) }
+		}
+		val field = onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+		assertEquals(512.dp, field.right - field.left)
 	}
 
 	@OptIn(ExperimentalTestApi::class)
