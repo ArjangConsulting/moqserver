@@ -45,8 +45,10 @@ import io.github.maniramezan.kmpcomponents.SegmentWidthMode
 import io.github.maniramezan.kmpcomponents.SegmentedControl
 import io.github.maniramezan.kmpcomponents.StatusMessage
 import io.github.maniramezan.kmpcomponents.StatusTone
+import io.github.maniramezan.kmpcomponents.ThemeDialog
+import io.github.maniramezan.kmpcomponents.ThemeDialogAction
+import io.github.maniramezan.kmpcomponents.ThemeDialogBodyScroll
 import io.github.maniramezan.kmpcomponents.ThemeIconButton
-import io.github.maniramezan.kmpcomponents.ThemeTextButton
 import kotlinx.coroutines.launch
 
 private object BodyTabStrings {
@@ -71,6 +73,7 @@ private object BodyTabStrings {
 	const val AI_CONTEXT_STATUS = "Status"
 	const val AI_CONTEXT_PROVIDER = "AI"
 	const val AI_GENERATE_ACTION = "Generate"
+	const val AI_CANCEL_ACTION = "Cancel"
 	const val ENCODING = "Body encoding"
 	const val ENCODING_TEXT = "UTF-8 text"
 	const val ENCODING_BASE64 = "Base64"
@@ -459,46 +462,37 @@ private fun AIBodyPromptDialog(
 	onDismiss: () -> Unit,
 	onConfirm: () -> Unit,
 ) {
-	AlertDialog(
+	ThemeDialog(
+		title = BodyTabStrings.AI_PROMPT_TITLE,
 		onDismissRequest = onDismiss,
-		title = { Text(BodyTabStrings.AI_PROMPT_TITLE) },
-		text = {
-			Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.l)) {
-				Text(
-					text = BodyTabStrings.AI_PROMPT_HELP,
-					style = MaterialTheme.typography.bodySmall,
-					color = MaterialTheme.colorScheme.onSurfaceVariant,
-				)
-				AIBodyContextRow(BodyTabStrings.AI_CONTEXT_ENDPOINT, "$endpointMethod $endpointPath")
-				AIBodyContextRow(BodyTabStrings.AI_CONTEXT_VARIANT, variant.name)
-				AIBodyContextRow(BodyTabStrings.AI_CONTEXT_STATUS, variant.status.toString())
-				providerLabel?.let { AIBodyContextRow(BodyTabStrings.AI_CONTEXT_PROVIDER, it) }
-				FormTextField(
-					value = prompt,
-					onValueChange = onPromptChange,
-					label = BodyTabStrings.AI_PROMPT_LABEL,
-					modifier = Modifier.fillMaxWidth().heightIn(
-						min = StudioDimens.multilineFieldMinHeight,
-						max = StudioDimens.multilineFieldMaxHeight,
-					),
-					singleLine = false,
-				)
-			}
-		},
-		confirmButton = {
-			ThemeTextButton(
-				text = BodyTabStrings.AI_GENERATE_ACTION,
-				onClick = onConfirm,
-				enabled = prompt.isNotBlank(),
-			)
-		},
-		dismissButton = {
-			ThemeTextButton(
-				text = "Cancel",
-				onClick = onDismiss,
-			)
-		},
-	)
+		confirmAction = ThemeDialogAction(
+			label = BodyTabStrings.AI_GENERATE_ACTION,
+			onClick = onConfirm,
+			enabled = prompt.isNotBlank(),
+		),
+		dismissAction = ThemeDialogAction(label = BodyTabStrings.AI_CANCEL_ACTION, onClick = onDismiss),
+		bodyScroll = ThemeDialogBodyScroll.DIALOG,
+	) {
+		Text(
+			text = BodyTabStrings.AI_PROMPT_HELP,
+			style = MaterialTheme.typography.bodySmall,
+			color = MaterialTheme.colorScheme.onSurfaceVariant,
+		)
+		AIBodyContextRow(BodyTabStrings.AI_CONTEXT_ENDPOINT, "$endpointMethod $endpointPath")
+		AIBodyContextRow(BodyTabStrings.AI_CONTEXT_VARIANT, variant.name)
+		AIBodyContextRow(BodyTabStrings.AI_CONTEXT_STATUS, variant.status.toString())
+		providerLabel?.let { AIBodyContextRow(BodyTabStrings.AI_CONTEXT_PROVIDER, it) }
+		FormTextField(
+			value = prompt,
+			onValueChange = onPromptChange,
+			label = BodyTabStrings.AI_PROMPT_LABEL,
+			modifier = Modifier.fillMaxWidth().heightIn(
+				min = StudioDimens.multilineFieldMinHeight,
+				max = StudioDimens.multilineFieldMaxHeight,
+			),
+			singleLine = false,
+		)
+	}
 }
 
 @Composable
