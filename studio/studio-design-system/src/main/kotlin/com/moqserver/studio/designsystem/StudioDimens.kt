@@ -80,9 +80,6 @@ object StudioDimens {
 	/** Popover width, e.g. AI connection details. */
 	val popoverWidth = 320.dp
 
-	/** Content width of compact dialogs such as Import from URL. */
-	val dialogContentWidth = 480.dp
-
 	/** Height of the validation diagnostics list. */
 	val validationListHeight = 200.dp
 
