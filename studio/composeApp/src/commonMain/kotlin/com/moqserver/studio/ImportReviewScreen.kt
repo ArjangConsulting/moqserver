@@ -801,7 +801,7 @@ private fun ImportAIProviderSelector(
 }
 
 @Composable
-private fun SingleEndpointAIDialog(
+internal fun SingleEndpointAIDialog(
 	entry: ImportEndpointEntry,
 	onDismiss: () -> Unit,
 	onGenerate: (hint: String) -> Unit,
@@ -862,7 +862,7 @@ private fun SingleEndpointAIDialog(
 }
 
 @Composable
-private fun BulkAIDialog(
+internal fun BulkAIDialog(
 	entries: List<ImportEndpointEntry>,
 	onDismiss: () -> Unit,
 	onGenerate: (hints: Map<Int, String>) -> Unit,
