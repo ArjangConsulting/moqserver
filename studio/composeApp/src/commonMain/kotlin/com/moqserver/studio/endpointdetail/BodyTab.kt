@@ -49,6 +49,7 @@ import io.github.maniramezan.kmpcomponents.ThemeDialog
 import io.github.maniramezan.kmpcomponents.ThemeDialogAction
 import io.github.maniramezan.kmpcomponents.ThemeDialogBodyScroll
 import io.github.maniramezan.kmpcomponents.ThemeIconButton
+import io.github.maniramezan.kmpcomponents.focusNextOnTab
 import kotlinx.coroutines.launch
 
 private object BodyTabStrings {
@@ -472,12 +473,8 @@ private fun AIBodyPromptDialog(
 		),
 		dismissAction = ThemeDialogAction(label = BodyTabStrings.AI_CANCEL_ACTION, onClick = onDismiss),
 		bodyScroll = ThemeDialogBodyScroll.DIALOG,
+		supportingText = BodyTabStrings.AI_PROMPT_HELP,
 	) {
-		Text(
-			text = BodyTabStrings.AI_PROMPT_HELP,
-			style = MaterialTheme.typography.bodySmall,
-			color = MaterialTheme.colorScheme.onSurfaceVariant,
-		)
 		AIBodyContextRow(BodyTabStrings.AI_CONTEXT_ENDPOINT, "$endpointMethod $endpointPath")
 		AIBodyContextRow(BodyTabStrings.AI_CONTEXT_VARIANT, variant.name)
 		AIBodyContextRow(BodyTabStrings.AI_CONTEXT_STATUS, variant.status.toString())
@@ -489,7 +486,7 @@ private fun AIBodyPromptDialog(
 			modifier = Modifier.fillMaxWidth().heightIn(
 				min = StudioDimens.multilineFieldMinHeight,
 				max = StudioDimens.multilineFieldMaxHeight,
-			),
+			).focusNextOnTab(),
 			singleLine = false,
 		)
 	}
