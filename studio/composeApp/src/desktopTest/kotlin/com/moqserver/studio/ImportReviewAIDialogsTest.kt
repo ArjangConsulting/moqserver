@@ -259,7 +259,7 @@ class ImportReviewAIDialogsTest {
 		const val GENERATE = "Generate"
 		const val GENERATE_ALL = "Generate AI Mocks"
 		const val CANCEL = "Cancel"
-				const val SINGLE_SUBTITLE = "Optionally provide extra context to guide the AI generation."
+		const val SINGLE_SUBTITLE = "Optionally provide extra context to guide the AI generation."
 		const val ENDPOINT_COUNT = 8
 		const val SHORT_WINDOW_WIDTH = 800
 		const val SHORT_WINDOW_HEIGHT = 300
