@@ -8,7 +8,6 @@ internal fun shouldPromptToSyncVariantReferenceName(
 	currentReferenceName: String,
 	existingReferenceNames: Collection<String>,
 ): Boolean {
-	if (previousName.isBlank()) return false
 	val baselineReferenceName = suggestedVariantReferenceName(
 		preferredSource = previousName,
 		status = 200,

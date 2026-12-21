@@ -139,6 +139,7 @@ class EndpointDetailDialogsTest {
 			VariantSummaryTab(
 				endpoint = EndpointDocument(id = "widgets", method = "GET", path = "/widgets", variants = listOf(current)),
 				variant = current,
+				variantIndex = 0,
 				projectPath = "/tmp/example.moqproj",
 				variantReferenceSyncPreference = null,
 				onUpdate = { current = it },
@@ -247,6 +248,7 @@ class EndpointDetailDialogsLayoutTest {
 			VariantSummaryTab(
 				endpoint = EndpointDocument(id = "widgets", method = "GET", path = "/widgets", variants = listOf(variant)),
 				variant = variant,
+				variantIndex = 0,
 				projectPath = "/tmp/example.moqproj",
 				variantReferenceSyncPreference = null,
 				onUpdate = { variant = it },
