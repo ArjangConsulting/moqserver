@@ -17,6 +17,10 @@ import io.github.maniramezan.kmpcomponents.FormTextField
 import io.github.maniramezan.kmpcomponents.InfoTooltip
 import io.github.maniramezan.kmpcomponents.ThemeCard
 import io.github.maniramezan.kmpcomponents.ThemeCheckbox
+import io.github.maniramezan.kmpcomponents.ThemeDialog
+import io.github.maniramezan.kmpcomponents.ThemeDialogAction
+import io.github.maniramezan.kmpcomponents.ThemeDialogActionEmphasis
+import io.github.maniramezan.kmpcomponents.ThemeDialogBodyScroll
 import io.github.maniramezan.kmpcomponents.ThemeSwitch
 import io.github.maniramezan.kmpcomponents.ThemeTextButton
 
@@ -276,50 +280,46 @@ private fun VariantEditingControls(
 	)
 
 	if (showReferenceSyncDialog && pendingReferenceUpdate != null) {
-		AlertDialog(
+		ThemeDialog(
+			title = VariantSummaryStrings.UPDATE_REFERENCE_TITLE,
 			onDismissRequest = {
 				showReferenceSyncDialog = false
 				rememberDecision = false
 			},
-			title = { Text(VariantSummaryStrings.UPDATE_REFERENCE_TITLE) },
-			text = {
-				Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.m)) {
-					Text(VariantSummaryStrings.UPDATE_REFERENCE_MESSAGE)
-					ThemeCheckbox(
-						checked = rememberDecision,
-						onCheckedChange = { rememberDecision = it },
-						label = VariantSummaryStrings.REMEMBER_FOR_PROJECT,
-					)
-				}
-			},
-			confirmButton = {
-				ThemeTextButton(
-					text = VariantSummaryStrings.UPDATE_REFERENCE,
-					onClick = {
-						if (rememberDecision) {
-							persistPreference(VariantReferenceSyncPreference.ALWAYS_UPDATE)
-						}
-						onUpdate(variant.copy(referenceName = pendingReferenceUpdate ?: variant.referenceName))
-						pendingReferenceUpdate = null
-						showReferenceSyncDialog = false
-						rememberDecision = false
-					},
-				)
-			},
-			dismissButton = {
-				ThemeTextButton(
-					text = VariantSummaryStrings.KEEP_REFERENCE,
-					onClick = {
-						if (rememberDecision) {
-							persistPreference(VariantReferenceSyncPreference.NEVER_UPDATE)
-						}
-						pendingReferenceUpdate = null
-						showReferenceSyncDialog = false
-						rememberDecision = false
-					},
-				)
-			},
-		)
+			confirmAction = ThemeDialogAction(
+				label = VariantSummaryStrings.UPDATE_REFERENCE,
+				onClick = {
+					if (rememberDecision) {
+						persistPreference(VariantReferenceSyncPreference.ALWAYS_UPDATE)
+					}
+					onUpdate(variant.copy(referenceName = pendingReferenceUpdate ?: variant.referenceName))
+					pendingReferenceUpdate = null
+					showReferenceSyncDialog = false
+					rememberDecision = false
+				},
+				emphasis = ThemeDialogActionEmphasis.TEXT,
+			),
+			dismissAction = ThemeDialogAction(
+				label = VariantSummaryStrings.KEEP_REFERENCE,
+				onClick = {
+					if (rememberDecision) {
+						persistPreference(VariantReferenceSyncPreference.NEVER_UPDATE)
+					}
+					pendingReferenceUpdate = null
+					showReferenceSyncDialog = false
+					rememberDecision = false
+				},
+				emphasis = ThemeDialogActionEmphasis.TEXT,
+			),
+			bodyScroll = ThemeDialogBodyScroll.DIALOG,
+		) {
+			Text(VariantSummaryStrings.UPDATE_REFERENCE_MESSAGE)
+			ThemeCheckbox(
+				checked = rememberDecision,
+				onCheckedChange = { rememberDecision = it },
+				label = VariantSummaryStrings.REMEMBER_FOR_PROJECT,
+			)
+		}
 	}
 
 	DefaultAndDelayRow(variant = variant, onUpdate = onUpdate, canRemove = canRemove)
