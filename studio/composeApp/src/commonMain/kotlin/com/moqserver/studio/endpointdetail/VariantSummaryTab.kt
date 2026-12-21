@@ -58,6 +58,7 @@ private object VariantSummaryStrings {
 internal fun VariantSummaryTab(
 	endpoint: EndpointDocument,
 	variant: ProjectVariant,
+	variantIndex: Int,
 	projectPath: String,
 	variantReferenceSyncPreference: VariantReferenceSyncPreference?,
 	onUpdate: (ProjectVariant) -> Unit,
@@ -70,6 +71,7 @@ internal fun VariantSummaryTab(
 		VariantEditingControls(
 			endpoint = endpoint,
 			variant = variant,
+			variantIndex = variantIndex,
 			projectPath = projectPath,
 			variantReferenceSyncPreference = variantReferenceSyncPreference,
 			onUpdate = onUpdate,
@@ -149,6 +151,7 @@ private fun ResponseHeadersSummary(responseHeaders: Map<String, String>) {
 private fun VariantEditingControls(
 	endpoint: EndpointDocument,
 	variant: ProjectVariant,
+	variantIndex: Int,
 	projectPath: String,
 	variantReferenceSyncPreference: VariantReferenceSyncPreference?,
 	onUpdate: (ProjectVariant) -> Unit,
@@ -166,9 +169,15 @@ private fun VariantEditingControls(
 	val referenceNameInvalid = variant.referenceName.isNotBlank() && !isValidReferenceName(variant.referenceName)
 	val referenceNameConflict = variant.referenceName.isNotBlank() && variant.referenceName in siblingReferenceNames
 	val statusError = variant.status !in 100..599
-	var pendingReferenceUpdate by remember(endpoint.id, variant.referenceName) { mutableStateOf<String?>(null) }
-	var showReferenceSyncDialog by remember(endpoint.id, variant.referenceName) { mutableStateOf(false) }
-	var rememberDecision by remember(endpoint.id, variant.referenceName) { mutableStateOf(false) }
+	var pendingReferenceUpdate by remember(endpoint.id, variantIndex, variant.referenceName) {
+		mutableStateOf<String?>(null)
+	}
+	var showReferenceSyncDialog by remember(endpoint.id, variantIndex, variant.referenceName) {
+		mutableStateOf(false)
+	}
+	var rememberDecision by remember(endpoint.id, variantIndex, variant.referenceName) {
+		mutableStateOf(false)
+	}
 	var nameFieldFocused by remember { mutableStateOf(false) }
 
 	fun applyNameUpdate(updatedName: String, updatedReferenceName: String = variant.referenceName) {
@@ -210,7 +219,7 @@ private fun VariantEditingControls(
 				.onFocusChanged { focusState ->
 					val lostFocus = nameFieldFocused && !focusState.isFocused
 					nameFieldFocused = focusState.isFocused
-					if (lostFocus && pendingReferenceUpdate != null) {
+					if (lostFocus && variant.name.isNotBlank() && pendingReferenceUpdate != null) {
 						showReferenceSyncDialog = true
 					}
 				},

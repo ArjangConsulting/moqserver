@@ -61,6 +61,26 @@ class VariantReferenceSyncTest {
 	}
 
 	@Test
+	fun `always update keeps the reference generated through a blank name`() {
+		val emptied = applyVariantNameChange(
+			newName = "",
+			currentReferenceName = "serverError",
+			previousName = "Server Error",
+			existingReferenceNames = listOf("serverError"),
+			preference = VariantReferenceSyncPreference.ALWAYS_UPDATE,
+		)
+		val retyped = applyVariantNameChange(
+			newName = "Not Found",
+			currentReferenceName = emptied.newReferenceName,
+			previousName = "",
+			existingReferenceNames = listOf(emptied.newReferenceName),
+			preference = VariantReferenceSyncPreference.ALWAYS_UPDATE,
+		)
+
+		assertEquals("notFound", retyped.newReferenceName)
+	}
+
+	@Test
 	fun `sync helper keeps reference names unique`() {
 		assertEquals(
 			"clientError2",

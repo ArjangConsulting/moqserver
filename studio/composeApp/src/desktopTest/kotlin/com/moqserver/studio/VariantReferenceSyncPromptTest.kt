@@ -41,6 +41,7 @@ class VariantReferenceSyncPromptTest {
 
 	private val persistedPreferences = mutableListOf<Pair<String, VariantReferenceSyncPreference?>>()
 	private var endpointId by mutableStateOf("widgets")
+	private var variantIndex by mutableStateOf(0)
 	private var variant by mutableStateOf(
 		ProjectVariant(name = "Server Error", status = 500, referenceName = "serverError"),
 	)
@@ -184,14 +185,57 @@ class VariantReferenceSyncPromptTest {
 		}
 	}
 
-	private fun showSummaryTab(projectPath: String) {
+	@Test
+	fun `always update keeps syncing after the name is emptied`() {
+		showSummaryTab(projectPath = PROJECT_PATH, preference = VariantReferenceSyncPreference.ALWAYS_UPDATE)
+		nameField().requestFocus()
+		nameField().performTextReplacement("")
+		nameField().performTextReplacement("Not Found")
+		compose.runOnIdle {
+			assertEquals("Not Found", variant.name)
+			assertEquals("notFound", variant.referenceName)
+		}
+	}
+
+	@Test
+	fun `an emptied name does not open the reference sync prompt`() {
+		showSummaryTab(projectPath = PROJECT_PATH)
+		nameField().requestFocus()
+		nameField().performTextReplacement("")
+		blurNameField()
+		compose.waitForIdle()
+		compose.onNode(isDialog()).assertDoesNotExist()
+		nameField().requestFocus()
+		nameField().performTextReplacement("Client Error")
+		blurNameField()
+		compose.waitForText(SYNC_TITLE)
+	}
+
+	@Test
+	fun `pending reference sync does not follow the editor to a sibling variant`() {
+		showSummaryTab(projectPath = PROJECT_PATH)
+		typeName("Client Error")
+		val renamed = variant
+		compose.runOnIdle {
+			variantIndex = 1
+			variant = renamed.copy(status = 404)
+		}
+		compose.waitForIdle()
+		blurNameField()
+		compose.waitForIdle()
+		compose.onNode(isDialog()).assertDoesNotExist()
+		compose.runOnIdle { assertEquals("serverError", variant.referenceName) }
+	}
+
+	private fun showSummaryTab(projectPath: String, preference: VariantReferenceSyncPreference? = null) {
 		compose.setContent {
 			Column {
 				VariantSummaryTab(
 					endpoint = EndpointDocument(id = endpointId, method = "GET", path = "/$endpointId", variants = listOf(variant)),
 					variant = variant,
+					variantIndex = variantIndex,
 					projectPath = projectPath,
-					variantReferenceSyncPreference = null,
+					variantReferenceSyncPreference = preference,
 					onUpdate = { variant = it },
 					onVariantReferenceSyncPreferenceChange = { path, preference -> persistedPreferences += path to preference },
 					onRemove = {},
