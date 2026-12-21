@@ -447,6 +447,7 @@ private fun VariantDetailCard(
                 VariantDetailTab.SUMMARY -> VariantSummaryTab(
                     endpoint = endpoint,
                     variant = variant,
+                    variantIndex = activeVariantIndex,
                     projectPath = projectPath,
                     variantReferenceSyncPreference = variantReferenceSyncPreference,
                     onUpdate = { updated ->
