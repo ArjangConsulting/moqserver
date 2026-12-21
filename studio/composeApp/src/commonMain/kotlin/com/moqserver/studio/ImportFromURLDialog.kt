@@ -3,12 +3,8 @@ package com.moqserver.studio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,11 +18,11 @@ import io.github.maniramezan.kmpcomponents.DisclosureCard
 import io.github.maniramezan.kmpcomponents.FormTextField
 import io.github.maniramezan.kmpcomponents.InlineProgressIndicator
 import io.github.maniramezan.kmpcomponents.MenuPicker
-import io.github.maniramezan.kmpcomponents.PrimaryButton
-import io.github.maniramezan.kmpcomponents.SecondaryButton
 import io.github.maniramezan.kmpcomponents.SecretTextField
 import io.github.maniramezan.kmpcomponents.StatusMessage
 import io.github.maniramezan.kmpcomponents.StatusTone
+import io.github.maniramezan.kmpcomponents.ThemeDialog
+import io.github.maniramezan.kmpcomponents.ThemeDialogAction
 
 private object ImportURLStrings {
 	const val INVALID_URL = "Enter a valid spec URL"
@@ -136,87 +132,84 @@ internal fun ImportFromURLDialog(
 	val canSubmit = isUrlValid && !state.loading
 	val dialogCopy = importFromURLDialogCopy(state)
 	val keyboardActions = KeyboardActions(onDone = { if (canSubmit) onConfirm() })
-	AlertDialog(
-		onDismissRequest = { if (!state.loading) onDismiss() },
-		title = { Text(dialogCopy.title) },
-		text = {
-			Column(
-				modifier = Modifier.width(StudioDimens.dialogContentWidth).verticalScroll(rememberScrollState()),
-				verticalArrangement = Arrangement.spacedBy(StudioDimens.m),
-			) {
-				FormTextField(
-					value = state.url,
-					onValueChange = onUrlChange,
-					label = ImportURLStrings.URL_LABEL,
-					placeholder = ImportURLStrings.URL_PLACEHOLDER,
-					supportingText = ImportURLStrings.URL_HELPER,
-					errorText = if (state.url.isNotBlank() && !isUrlValid) ImportURLStrings.INVALID_URL else null,
-					modifier = Modifier.fillMaxWidth(),
-					enabled = !state.loading,
-					keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-					keyboardActions = keyboardActions,
-				)
-				DisclosureCard(
-					expanded = authExpanded,
-					onExpandedChange = { if (!state.loading) authExpanded = it },
-					expandedLabel = ImportURLStrings.EXPANDED,
-					collapsedLabel = ImportURLStrings.COLLAPSED,
-					summary = { Text(ImportURLStrings.AUTH_SECTION) },
-					detail = {
-						Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.m)) {
-							Text(ImportURLStrings.AUTH_HELPER, style = MaterialTheme.typography.bodySmall)
-							MenuPicker(
-								items = URLAuthType.entries,
-								selected = state.authType,
-								onSelect = onAuthTypeChange,
-								label = ImportURLStrings.AUTH_SECTION,
-								itemLabel = { it.label },
+	ThemeDialog(
+		title = dialogCopy.title,
+		onDismissRequest = onDismiss,
+		confirmAction = ThemeDialogAction(label = dialogCopy.submitButton, onClick = onConfirm, enabled = canSubmit),
+		dismissAction = ThemeDialogAction(
+			label = ImportURLStrings.CANCEL_BUTTON,
+			onClick = onDismiss,
+			enabled = !state.loading,
+		),
+		dismissible = !state.loading,
+	) {
+		FormTextField(
+			value = state.url,
+			onValueChange = onUrlChange,
+			label = ImportURLStrings.URL_LABEL,
+			placeholder = ImportURLStrings.URL_PLACEHOLDER,
+			supportingText = ImportURLStrings.URL_HELPER,
+			errorText = if (state.url.isNotBlank() && !isUrlValid) ImportURLStrings.INVALID_URL else null,
+			modifier = Modifier.fillMaxWidth(),
+			enabled = !state.loading,
+			keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+			keyboardActions = keyboardActions,
+		)
+		DisclosureCard(
+			expanded = authExpanded,
+			onExpandedChange = { if (!state.loading) authExpanded = it },
+			expandedLabel = ImportURLStrings.EXPANDED,
+			collapsedLabel = ImportURLStrings.COLLAPSED,
+			summary = { Text(ImportURLStrings.AUTH_SECTION) },
+			detail = {
+				Column(verticalArrangement = Arrangement.spacedBy(StudioDimens.m)) {
+					Text(ImportURLStrings.AUTH_HELPER, style = MaterialTheme.typography.bodySmall)
+					MenuPicker(
+						items = URLAuthType.entries,
+						selected = state.authType,
+						onSelect = onAuthTypeChange,
+						label = ImportURLStrings.AUTH_SECTION,
+						itemLabel = { it.label },
+						enabled = !state.loading,
+					)
+					when (state.authType) {
+						URLAuthType.BEARER -> SecretTextField(
+							value = state.bearerToken,
+							onValueChange = onBearerTokenChange,
+							label = ImportURLStrings.TOKEN_LABEL,
+							enabled = !state.loading,
+							showLabel = ImportURLStrings.SHOW_SECRET,
+							hideLabel = ImportURLStrings.HIDE_SECRET,
+							imeAction = ImeAction.Done,
+							keyboardActions = keyboardActions,
+						)
+						URLAuthType.BASIC -> {
+							FormTextField(
+								value = state.basicUsername,
+								onValueChange = onBasicUsernameChange,
+								label = ImportURLStrings.USERNAME_LABEL,
 								enabled = !state.loading,
+								keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
 							)
-							when (state.authType) {
-								URLAuthType.BEARER -> SecretTextField(
-									value = state.bearerToken,
-									onValueChange = onBearerTokenChange,
-									label = ImportURLStrings.TOKEN_LABEL,
-									enabled = !state.loading,
-									showLabel = ImportURLStrings.SHOW_SECRET,
-									hideLabel = ImportURLStrings.HIDE_SECRET,
-									imeAction = ImeAction.Done,
-									keyboardActions = keyboardActions,
-								)
-								URLAuthType.BASIC -> {
-									FormTextField(
-										value = state.basicUsername,
-										onValueChange = onBasicUsernameChange,
-										label = ImportURLStrings.USERNAME_LABEL,
-										enabled = !state.loading,
-										keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-									)
-									SecretTextField(
-										value = state.basicPassword,
-										onValueChange = onBasicPasswordChange,
-										label = ImportURLStrings.PASSWORD_LABEL,
-										enabled = !state.loading,
-										showLabel = ImportURLStrings.SHOW_SECRET,
-										hideLabel = ImportURLStrings.HIDE_SECRET,
-										imeAction = ImeAction.Done,
-										keyboardActions = keyboardActions,
-									)
-								}
-								URLAuthType.NONE -> Unit
-							}
+							SecretTextField(
+								value = state.basicPassword,
+								onValueChange = onBasicPasswordChange,
+								label = ImportURLStrings.PASSWORD_LABEL,
+								enabled = !state.loading,
+								showLabel = ImportURLStrings.SHOW_SECRET,
+								hideLabel = ImportURLStrings.HIDE_SECRET,
+								imeAction = ImeAction.Done,
+								keyboardActions = keyboardActions,
+							)
 						}
-					},
-				)
-				state.error?.let { StatusMessage(message = it, tone = StatusTone.ERROR) }
-				if (state.loading) InlineProgressIndicator(label = ImportURLStrings.FETCHING)
-			}
-		},
-		confirmButton = { PrimaryButton(text = dialogCopy.submitButton, onClick = onConfirm, enabled = canSubmit) },
-		dismissButton = {
-			SecondaryButton(text = ImportURLStrings.CANCEL_BUTTON, onClick = onDismiss, enabled = !state.loading)
-		},
-	)
+						URLAuthType.NONE -> Unit
+					}
+				}
+			},
+		)
+		state.error?.let { StatusMessage(message = it, tone = StatusTone.ERROR) }
+		if (state.loading) InlineProgressIndicator(label = ImportURLStrings.FETCHING)
+	}
 }
 
 /**
