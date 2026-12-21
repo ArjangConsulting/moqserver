@@ -1,8 +1,6 @@
 package com.moqserver.studio
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,6 +14,7 @@ import io.github.maniramezan.kmpcomponents.ConfirmDialog
 import io.github.maniramezan.kmpcomponents.FormTextField
 import io.github.maniramezan.kmpcomponents.InfoTooltip
 import io.github.maniramezan.kmpcomponents.MenuPicker
+import io.github.maniramezan.kmpcomponents.ScrollableForm
 import io.github.maniramezan.kmpcomponents.SegmentedContent
 import io.github.maniramezan.kmpcomponents.SegmentedItem
 import io.github.maniramezan.kmpcomponents.TabChip
@@ -90,11 +89,8 @@ fun EndpointDetailPane(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(StudioDimens.xxxl),
+    ScrollableForm(
+        contentPadding = PaddingValues(StudioDimens.xxxl),
         verticalArrangement = Arrangement.spacedBy(StudioDimens.xl),
     ) {
         EndpointHeader(endpoint = endpoint, onDelete = { showDeleteConfirm = true })

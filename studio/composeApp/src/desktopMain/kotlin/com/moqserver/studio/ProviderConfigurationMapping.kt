@@ -1,7 +1,19 @@
 package com.moqserver.studio
 
 import com.moqserver.studio.data.AISettings
+import io.github.maniramezan.kmpcomponents.ApiKeyRequirement
+import io.github.maniramezan.kmpcomponents.ProviderConfigurationMode
 import io.github.maniramezan.kmpcomponents.ProviderConfigurationState
+import io.github.maniramezan.kmpcomponents.ProviderIdentitySource
+
+/**
+ * The fields the provider form shows and validation checks. The provider is picked outside the form, and the
+ * local provider has no key, so its key is hidden and never validated or cleared.
+ */
+internal fun AIProviderTab.configurationMode(): ProviderConfigurationMode = ProviderConfigurationMode(
+	identity = ProviderIdentitySource.EXTERNAL,
+	apiKey = if (this == AIProviderTab.OLLAMA) ApiKeyRequirement.HIDDEN else ApiKeyRequirement.REQUIRED,
+)
 
 internal fun AIProviderTab.configuration(settings: AISettings): ProviderConfigurationState = when (this) {
 	AIProviderTab.OLLAMA -> ProviderConfigurationState(label, settings.ollama.baseUrl, settings.ollama.defaultModel)
