@@ -1,14 +1,10 @@
 package com.moqserver.studio.projectsettings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +27,7 @@ import com.moqserver.studio.ui.RuleMatcherTableEditor
 import com.moqserver.studio.ui.newRequiredRule
 import io.github.maniramezan.kmpcomponents.FormTextField
 import io.github.maniramezan.kmpcomponents.InfoTooltip
+import io.github.maniramezan.kmpcomponents.ScrollableForm
 import io.github.maniramezan.kmpcomponents.SectionCard
 import io.github.maniramezan.kmpcomponents.ThemeSwitch
 
@@ -88,8 +85,9 @@ internal fun ProjectSettingsScreen(
 	onUpdateManifest: (ProjectManifest) -> Unit,
 	modifier: Modifier = Modifier,
 ) {
-	Column(
-		modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(StudioDimens.xxxl),
+	ScrollableForm(
+		modifier = modifier,
+		contentPadding = PaddingValues(StudioDimens.xxxl),
 		verticalArrangement = Arrangement.spacedBy(StudioDimens.xl),
 	) {
 		GeneralSection(manifest = manifest, onUpdateManifest = onUpdateManifest)
