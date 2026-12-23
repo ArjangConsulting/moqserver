@@ -86,6 +86,30 @@ and serve-time `--variable` overrides, which are deployment inputs: `list` alway
 defaults saved in `project.yml`. `moq-format` reports the `project-variables` capability in
 `service.info`; Studio edits `variables` as part of the manifest it writes with `project.write`.
 
+## Scenarios
+
+```sh
+moq-author scenario list --project ./api.moqproj
+```
+
+Prints the scenarios declared under `scenarios:` in `project.yml`, sorted by name:
+
+```json
+{
+  "scenarios": {
+    "checkout-fails": {
+      "description": "Payment is declined, checkout fails",
+      "variants": { "get-cart": "empty", "post-order": "payment-required" }
+    }
+  }
+}
+```
+
+`variants` maps an endpoint id to the variant it serves, as in the file, and `description` is absent
+when there is none. This reads only the bundle. On a running server, `GET /_admin/scenarios` also
+lists scenarios defined at runtime, keyed by method and path. To change bundle scenarios, edit
+`project.yml` or use Studio's project settings ([runtime workflows](RUNTIME_WORKFLOWS.md#scenarios-in-the-bundle)).
+
 ## Output and errors
 
 Every successful operation emits one JSON document on stdout. Operational errors emit one

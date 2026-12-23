@@ -84,6 +84,27 @@ struct MoqAuthorCLITests {
         #expect(!(try String(contentsOfFile: manifestPath, encoding: .utf8).contains("jwt-claims")))
     }
 
+    @Test("scenario list reads scenarios: from project.yml without saving and fails for a missing bundle")
+    func scenarioList() async throws {
+        let path = tempPath("scenario")
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var create = try ProjectCreateCommand.parse(["--path", path, "--name", "Scenarios"])
+        try await create.run()
+        let manifestPath = (path as NSString).appendingPathComponent("project.yml")
+        let manifest =
+            try String(contentsOfFile: manifestPath, encoding: .utf8)
+            + "\nscenarios:\n  down:\n    variants:\n      get-users: error\n"
+        try manifest.write(toFile: manifestPath, atomically: true, encoding: .utf8)
+
+        let parsed = try MoqAuthorCommand.parseAsRoot(["scenario", "list", "--project", path])
+        var list = try #require(parsed as? ScenarioListCommand)
+        try await list.run()
+        #expect(try String(contentsOfFile: manifestPath, encoding: .utf8) == manifest)
+
+        var missing = try ScenarioListCommand.parse(["--project", tempPath("missing")])
+        await #expect(throws: ExitCode.failure) { try await missing.run() }
+    }
+
     @Test("variable set, list and remove edit variables: in project.yml and report failures")
     func variableSetListRemove() async throws {
         let path = tempPath("variable")

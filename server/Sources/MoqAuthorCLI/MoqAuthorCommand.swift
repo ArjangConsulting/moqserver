@@ -21,6 +21,7 @@ public struct MoqAuthorCommand: AsyncParsableCommand {
             VariantCommand.self,
             AddonCommand.self,
             VariableCommand.self,
+            ScenarioCommand.self,
             ImportCommand.self,
             SchemaCommand.self,
             RulesCommand.self,
@@ -74,6 +75,15 @@ public struct VariableCommand: AsyncParsableCommand {
         commandName: "variable",
         abstract: "List, set, or remove the project variables a bundle declares in project.yml",
         subcommands: [VariableListCommand.self, VariableSetCommand.self, VariableRemoveCommand.self]
+    )
+    public init() {}
+}
+
+public struct ScenarioCommand: AsyncParsableCommand {
+    public static let configuration = CommandConfiguration(
+        commandName: "scenario",
+        abstract: "List the scenarios a bundle declares in project.yml",
+        subcommands: [ScenarioListCommand.self]
     )
     public init() {}
 }

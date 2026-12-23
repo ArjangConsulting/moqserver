@@ -121,7 +121,7 @@ swift build --product moq-author
 ```
 
 Read commands (`project describe`/`validate`, `endpoint list`/`get`/`suggest-id`, `addon list`,
-`variable list`) never save. `variable list|set|remove` edit only the defaults under `variables:` in
+`variable list`, `scenario list`) never save. `variable list|set|remove` edit only the defaults under `variables:` in
 `project.yml`; they ignore `MOQ_VAR_` and `--variable`, which are serve-time inputs.
 `schema` and `rules` print the format contract from `MoqService.AuthoringReference`, the same
 source the `moq-mcp` resources read. `format/schema.json` is compiled into `MoqService` with

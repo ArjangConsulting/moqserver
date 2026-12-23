@@ -39,6 +39,10 @@ This has to go through the admin API and not the `X-Mock-Variant` header, becaus
 sent by the **app under test**, which the test code doesn't control. See
 `moqserver-serving-for-tests` for wiring a test-control helper against the admin API.
 
+A set of variants that several tests share can be declared as a named scenario under `scenarios:` in
+`project.yml` and activated with `PUT /_admin/scenario`.
+`moq-author scenario list --project api.moqproj` prints the declared ones as JSON.
+
 ## Decision rule
 
 - "This test needs endpoint X to return an error, just for this test" → runtime variant selection.
