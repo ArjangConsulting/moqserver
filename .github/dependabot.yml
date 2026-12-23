@@ -39,6 +39,10 @@ updates:
     patterns:
       - '*'
     multi-ecosystem-group: dependencies
+    # navigationevent-compose must match the version Compose resolves. Move it by hand together
+    # with Compose; see the note in studio/gradle/libs.versions.toml.
+    ignore:
+      - dependency-name: org.jetbrains.androidx.navigationevent:navigationevent-compose
   - package-ecosystem: gradle
     directory: /samples/android
     patterns:
