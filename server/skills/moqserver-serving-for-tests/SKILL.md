@@ -38,7 +38,9 @@ environment variable `MOQ_VAR_baseURL`; the argument wins, then the environment,
 default. The server never derives a variable from the request's `Host`, so a device or emulator
 that reaches the host at another address needs the override (`10.0.2.2` for an Android emulator;
 `-e MOQ_VAR_baseURL=...` with `docker run`). An override for an undeclared name stops startup, and
-`validate` takes the same option. Overrides are not saved to the bundle.
+`validate` takes the same option. Overrides are not saved to the bundle. One server gives every
+client the same values: for a simulator and an emulator together, run
+`adb reverse tcp:8080 tcp:8080` so both use `127.0.0.1`, or run one server per address.
 
 For CI, `moqserver validate --project path/to/api.moqproj` (add `--strict` to fail on warnings)
 runs the same structural + semantic validation `serve` runs at startup, without binding a port — use

@@ -116,6 +116,25 @@ The same override from the environment:
 MOQ_VAR_baseURL=http://10.0.2.2:8080 moqserver serve --project my-api.moqproj --hostname 0.0.0.0
 ```
 
+A value is the same for every client and every session of a server. When clients would reach one
+server at different addresses, such as an iOS simulator at `127.0.0.1` and an Android emulator at
+`10.0.2.2`, do one of these:
+
+- Give them the same address. Reverse the port on each emulator or USB-connected device, and
+  `127.0.0.1` there reaches the host too, so one default such as `http://127.0.0.1:8080` works for
+  all and the server can stay bound to loopback:
+
+  ```bash
+  adb reverse tcp:8080 tcp:8080
+  ```
+
+- Run one server per address, each on its own port with its own override:
+
+  ```bash
+  moqserver serve --project my-api.moqproj --port 8080 --variable baseURL=http://127.0.0.1:8080
+  moqserver serve --project my-api.moqproj --port 8081 --variable baseURL=http://10.0.2.2:8081
+  ```
+
 `moqserver validate` takes the same `--variable` option and environment, prints the same override lines,
 and also reports an override the bundle cannot take. On a running server, `GET /_admin/variables`
 lists the declared names and where each value comes from
