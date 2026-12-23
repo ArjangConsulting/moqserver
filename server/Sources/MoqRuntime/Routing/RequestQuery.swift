@@ -712,6 +712,14 @@ extension RequestQuery {
             + parameters.map { "\($0.name)=\($0.redacted ? "<redacted>" : $0.value ?? "")" }.joined(separator: "&")
     }
 
+    /// `timestamp` cut to milliseconds, never later than `timestamp`. Multiplying by 1000 can round up
+    /// to the next whole millisecond, which the floor alone would keep.
+    static func arrivalSeconds(_ timestamp: Double) -> Double {
+        let milliseconds = (timestamp * 1000).rounded(.down)
+        let arrival = milliseconds / 1000
+        return arrival <= timestamp ? arrival : (milliseconds - 1) / 1000
+    }
+
     /// ``describe(_:)`` plus what helps trace a session-less request back to its sender: the arrival
     /// time on the server clock (ISO 8601, and the seconds `since` takes, cut to milliseconds so the row
     /// passes as its own `since`), recorded token claims, and the `User-Agent` when request headers are
@@ -719,7 +727,7 @@ extension RequestQuery {
     static func describeSender(_ row: RequestTrace) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let arrival = (row.timestamp * 1000).rounded(.down) / 1000
+        let arrival = arrivalSeconds(row.timestamp)
         var details = [
             "at \(formatter.string(from: Date(timeIntervalSince1970: arrival))) (\(String(format: "%.3f", arrival)))"
         ]

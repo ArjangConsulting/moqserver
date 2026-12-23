@@ -249,7 +249,7 @@ struct RequestQueryTests {
         let lines = everything.message.split(separator: "\n").map(String.init)
         let detail = try #require(lines.first { $0.hasPrefix("  GET /v1/me") })
         #expect(detail.contains("[at 20"))
-        let printed = (row.timestamp * 1000).rounded(.down) / 1000
+        let printed = RequestQuery.arrivalSeconds(row.timestamp)
         #expect(detail.contains(String(format: "(%.3f)", printed)))
         #expect(printed <= row.timestamp)
         #expect(detail.contains(#"claim sub="other""#))
@@ -268,5 +268,15 @@ struct RequestQueryTests {
         #expect(!unmatched.ok)
         #expect(!unmatched.message.contains("[at "))
         #expect(!unmatched.message.contains("another worker"))
+    }
+
+    @Test(
+        "A printed arrival time is never later than the request it came from",
+        arguments: [1_790_803_224.4259999, 1_790_803_224.426, 1_790_803_224.0])
+    func arrivalSecondsPassesAsSince(timestamp: Double) throws {
+        let arrival = RequestQuery.arrivalSeconds(timestamp)
+        let parsed = try #require(Double(String(format: "%.3f", arrival)))
+        #expect(parsed <= timestamp)
+        #expect(timestamp - parsed < 0.002)
     }
 }
