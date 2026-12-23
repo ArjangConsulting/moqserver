@@ -10,6 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -186,6 +187,17 @@ class MoqClientAssertionsTest {
         assertTrue(rejected.isRejected)
         assertFalse(rejected.isUnmatched)
         assertEquals(true, rejected.header("authorization")?.redacted)
+    }
+
+    @Test
+    fun `reload decodes bundle diagnostics`() {
+        responses +=
+            """{"endpoints":2,"scenarios":0,"sessions":1,"warnings":[],"diagnostics":[{"severity":"warning",""" +
+            """"code":"W_UNUSED_VARIABLE","message":"m","file":"project.yml","field":"variables.host"}]}"""
+        val diagnostic = MoqClient(baseUrl).reload().diagnostics.single()
+        assertEquals("W_UNUSED_VARIABLE", diagnostic.code)
+        assertEquals("variables.host", diagnostic.field)
+        assertNull(diagnostic.endpointId)
     }
 
     @Test

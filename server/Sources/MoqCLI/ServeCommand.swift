@@ -307,7 +307,7 @@ public struct ServeCommand: AsyncParsableCommand {
         let snapshot = RuntimeProjectSnapshot(
             endpoints: try ProjectToRuntimeConverter.convert(project, variables: variables),
             scenarios: ProjectToRuntimeConverter.scenarioOverrides(project),
-            credentialNames: credentialFlags.names(for: project))
+            credentialNames: credentialFlags.names(for: project), diagnostics: diagnostics)
         return PreparedProject(project: project, diagnostics: diagnostics, variables: variables, snapshot: snapshot)
     }
 

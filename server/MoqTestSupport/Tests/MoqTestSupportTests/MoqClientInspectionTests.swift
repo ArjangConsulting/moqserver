@@ -51,6 +51,18 @@ final class MoqClientInspectionTests: XCTestCase {
         XCTAssertEqual(RoutingStub.lastSession, "s-1")
     }
 
+    func testReloadSummaryDecodesDiagnosticsAndToleratesTheirAbsence() throws {
+        XCTAssertEqual(try client().reload().diagnostics, [])
+        let json =
+            #"{"endpoints":2,"scenarios":0,"sessions":1,"warnings":["w"],"diagnostics":[{"severity":"warning","#
+            + #""code":"W_UNUSED_VARIABLE","message":"m","file":"project.yml","field":"variables.host"}]}"#
+        let summary = try MoqClient.decode(MoqReloadSummary.self, from: Data(json.utf8))
+        XCTAssertEqual(summary.warnings, ["w"])
+        XCTAssertEqual(summary.diagnostics.map(\.code), ["W_UNUSED_VARIABLE"])
+        XCTAssertEqual(summary.diagnostics.first?.field, "variables.host")
+        XCTAssertNil(summary.diagnostics.first?.endpointId)
+    }
+
     func testAsyncRejectionIsTyped() async {
         do {
             try await client().asyncClient.selectVariant("x", for: "GET", path: "/rejected")

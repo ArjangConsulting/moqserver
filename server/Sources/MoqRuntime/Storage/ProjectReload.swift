@@ -12,13 +12,17 @@ public struct RuntimeProjectSnapshot: Sendable {
     public let scenarios: [String: [String: String]]
     /// The credential names to redact from now on; `nil` keeps the current ones.
     public let credentialNames: CredentialNames?
+    /// What validation reported about the bundle.
+    public let diagnostics: [ValidationDiagnostic]
 
     public init(
-        endpoints: [Endpoint], scenarios: [String: [String: String]], credentialNames: CredentialNames? = nil
+        endpoints: [Endpoint], scenarios: [String: [String: String]], credentialNames: CredentialNames? = nil,
+        diagnostics: [ValidationDiagnostic] = []
     ) {
         self.endpoints = endpoints
         self.scenarios = scenarios
         self.credentialNames = credentialNames
+        self.diagnostics = diagnostics
     }
 }
 
@@ -34,6 +38,31 @@ public struct ReloadSummary: Content, Equatable {
     /// Runtime state the new bundle could not keep (an override or scenario naming an endpoint
     /// or variant that no longer exists).
     public let warnings: [String]
+    /// What validation warns about in the bundle now served. A bundle with errors is not served.
+    public let diagnostics: [ReloadDiagnostic]
+}
+
+/// A validation warning as `POST /_admin/reload` reports it.
+public struct ReloadDiagnostic: Content, Equatable {
+    public let severity: String
+    /// Stable identifier such as `W_NO_DEFAULT_VARIANT`; `message` may be reworded.
+    public let code: String?
+    public let message: String
+    /// Path inside the bundle, such as `endpoints/list-users.yml`.
+    public let file: String?
+    public let field: String?
+    public let endpointId: String?
+    public let variantName: String?
+
+    init(_ diagnostic: ValidationDiagnostic) {
+        severity = diagnostic.severity.rawValue
+        code = diagnostic.code?.rawValue
+        message = diagnostic.message
+        file = diagnostic.file
+        field = diagnostic.field
+        endpointId = diagnostic.endpointID
+        variantName = diagnostic.variantName
+    }
 }
 
 public enum ProjectReloadError: Error, CustomStringConvertible {
@@ -81,11 +110,14 @@ public actor MockReloader {
         for warning in summary.warnings {
             logger.warning("Reload: \(warning)")
         }
+        for diagnostic in snapshot.diagnostics {
+            logger.warning("Reload: \(diagnostic)")
+        }
         logger.info(
             "Project reloaded",
             metadata: [
                 "endpoints": "\(summary.endpoints)", "scenarios": "\(summary.scenarios)",
-                "sessions": "\(summary.sessions)",
+                "sessions": "\(summary.sessions)", "bundleWarnings": "\(summary.diagnostics.count)",
             ])
         return summary
     }
@@ -103,7 +135,8 @@ extension InMemoryMockStore {
         }
         return ReloadSummary(
             endpoints: snapshot.endpoints.count, scenarios: snapshot.scenarios.count,
-            sessions: sessions.count, warnings: warnings)
+            sessions: sessions.count, warnings: warnings,
+            diagnostics: snapshot.diagnostics.filter { $0.severity == .warning }.map(ReloadDiagnostic.init))
     }
 
     func applyProject(_ snapshot: RuntimeProjectSnapshot, scope: String) -> [String] {

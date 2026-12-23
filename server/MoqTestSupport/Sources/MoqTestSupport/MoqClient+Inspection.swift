@@ -40,6 +40,35 @@ public struct MoqReloadSummary: Decodable, Equatable, Sendable {
     public let sessions: Int
     /// Runtime state the new bundle could not keep.
     public let warnings: [String]
+    /// What validation warns about in the reloaded bundle. Empty from a server without the
+    /// `reload-diagnostics` capability.
+    public let diagnostics: [MoqBundleDiagnostic]
+
+    private enum CodingKeys: String, CodingKey {
+        case endpoints, scenarios, sessions, warnings, diagnostics
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        endpoints = try container.decode(Int.self, forKey: .endpoints)
+        scenarios = try container.decode(Int.self, forKey: .scenarios)
+        sessions = try container.decode(Int.self, forKey: .sessions)
+        warnings = try container.decode([String].self, forKey: .warnings)
+        diagnostics = try container.decodeIfPresent([MoqBundleDiagnostic].self, forKey: .diagnostics) ?? []
+    }
+}
+
+/// A validation finding about the bundle.
+public struct MoqBundleDiagnostic: Decodable, Equatable, Sendable {
+    public let severity: String
+    /// Stable identifier such as `W_NO_DEFAULT_VARIANT`; `message` may be reworded.
+    public let code: String?
+    public let message: String
+    /// Path inside the bundle, such as `endpoints/list-users.yml`.
+    public let file: String?
+    public let field: String?
+    public let endpointId: String?
+    public let variantName: String?
 }
 
 private struct EndpointCallCount: Decodable {

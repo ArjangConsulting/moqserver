@@ -144,7 +144,8 @@ val endpoints = admin.endpoints()                    // keys, variants, active o
 val calls = admin.callCount("POST", "/checkout")
 admin.defineScenario("checkout-down", mapOf("POST /checkout" to "error"))
 admin.selectVariant("error", "POST", "/graphql", operation = "GetUser")
-admin.reload()                                       // re-read the bundle from disk
+// Re-read the bundle from disk; the result lists the state it dropped and the bundle's warnings.
+admin.reload()
 ```
 
 Coroutine tests use `client.suspending`, which offers every call as a `suspend` function run on

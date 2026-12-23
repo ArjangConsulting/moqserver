@@ -183,6 +183,21 @@ struct VariableOverrideTests {
         #expect(served.body["greeting"] == "welcome")
     }
 
+    @Test("A reload reports the new bundle's validation warnings, never an overridden value")
+    func reloadReportsBundleWarnings() async throws {
+        let root = try makeBundle(variables: ["baseURL": defaultHost, "greeting": "hello"])
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let overrides = try VariableOverrides(arguments: ["baseURL=http://10.0.2.2:8080"])
+        let (_, reloader) = try await startedServer(root: root, overrides: overrides)
+        #expect(try await reloader.reload().diagnostics.isEmpty)
+
+        try writeManifest(in: root, variables: ["baseURL": defaultHost, "idle": "x"])
+        let summary = try await reloader.reload()
+        #expect(summary.warnings.isEmpty)
+        #expect(summary.diagnostics.map(\.code) == ["W_UNDECLARED_VARIABLE", "W_UNUSED_VARIABLE"])
+        #expect(!summary.diagnostics.contains { $0.message.contains("10.0.2.2") })
+    }
+
     @Test("A reload that drops an overridden variable fails and the previous version keeps serving")
     func reloadFailsWhenOverriddenVariableRemoved() async throws {
         let root = try makeBundle(variables: ["baseURL": defaultHost, "greeting": "hello"])

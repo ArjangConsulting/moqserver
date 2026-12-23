@@ -296,6 +296,32 @@ struct ProjectReloadTests {
         #expect(await store.allScenarios().map(\.name) == ["empty-users"])
     }
 
+    @Test("Reload reports bundle warnings apart from dropped state")
+    func reloadReportsDiagnostics() async throws {
+        let store = InMemoryMockStore()
+        await store.register(endpoint("/users"))
+        let warning = ValidationDiagnostic(
+            severity: .warning, message: "m", file: "endpoints/users.yml", field: "variants[0].body",
+            code: .undeclaredVariable, endpointID: "users", variantName: "ok")
+        let source = Source(
+            RuntimeProjectSnapshot(endpoints: [endpoint("/users")], scenarios: [:], diagnostics: [warning]))
+        let app = try await buildApp(store: store, reloadSource: { try source.load() })
+        defer { await app.shutdownAfterTest() }
+        try await app.test(.post, "/_admin/reload") { res async in
+            #expect(res.status == .ok)
+            let summary = try? JSONDecoder().decode(ReloadSummary.self, from: res.body.data)
+            #expect(summary?.warnings == [])
+            #expect(summary?.diagnostics == [ReloadDiagnostic(warning)])
+            #expect(res.body.string.contains(#""code":"W_UNDECLARED_VARIABLE""#))
+            #expect(res.body.string.contains(#""endpointId":"users""#))
+        }
+
+        source.set(RuntimeProjectSnapshot(endpoints: [endpoint("/users")], scenarios: [:]))
+        try await app.test(.post, "/_admin/reload") { res async in
+            #expect(res.body.string.contains(#""diagnostics":[]"#))
+        }
+    }
+
     @Test("A failed reload keeps serving the previous project")
     func failedReloadKeepsProject() async throws {
         let store = InMemoryMockStore()

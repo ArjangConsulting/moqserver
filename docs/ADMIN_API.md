@@ -325,7 +325,8 @@ before relying on them instead of probing each feature.
   "capabilities": [
     "request-headers", "request-rejections", "request-query", "limited-overrides", "request-query-parameters",
     "credential-name-lists", "request-bodies", "request-body-predicates", "request-body-redaction",
-    "request-query-strict-fields", "request-query-distinct", "request-query-increasing"
+    "request-query-strict-fields", "request-query-distinct", "request-query-increasing",
+    "reload-diagnostics"
   ]
 }
 ```
@@ -351,6 +352,7 @@ source builds pinned to a commit, too. A server without this route predates all 
 | `request-query-strict-fields` | Request queries refuse unknown fields, at the top level and inside each predicate, with `400` |
 | `request-query-distinct` | Request queries accept `distinct`: keys on which the matched rows must all differ, reported in `failedComparisons` ([comparing matched requests](#comparing-matched-requests)) |
 | `request-query-increasing` | Request queries accept `increasing`: keys whose value must increase from each matched row to the next |
+| `reload-diagnostics` | `POST /_admin/reload` returns `diagnostics`: the validation warnings of the reloaded bundle |
 
 Capability names are permanent. New behaviours add a name; a name disappears only with the
 behaviour it describes.
@@ -368,11 +370,36 @@ behaviour it describes.
 | `POST /_admin/sessions` | Create an isolated session; returns `{"id": "..."}` |
 | `GET /_admin/sessions` | Live sessions: `[{"id","createdAt","lastUsedAt","expiresAt"}]` (Unix seconds; `expiresAt` is `null` when expiry is off) |
 | `DELETE /_admin/sessions/:id` | Release a session |
-| `POST /_admin/reload` | Reload the bundle from disk; returns `{"endpoints","scenarios","sessions","warnings"}`, `422` if the bundle is invalid |
+| `POST /_admin/reload` | Reload the bundle from disk; returns `{"endpoints","scenarios","sessions","warnings","diagnostics"}` ([fields](#reload-result)), `422` if the bundle is invalid |
 
 Sessions expire after `serve --session-idle-timeout` seconds (default 1800) without a request or
 admin call that names them. See [RUNTIME_WORKFLOWS.md](RUNTIME_WORKFLOWS.md) for scenarios,
 sessions and reload semantics.
+
+### Reload result
+
+`POST /_admin/reload` answers with two separate lists:
+
+- `warnings`: runtime state the new bundle could not keep, such as an override for a variant that no
+  longer exists. It is empty when nothing was dropped, whatever validation says about the bundle.
+- `diagnostics`: what validation warns about in the bundle now served, the same warnings `serve`
+  prints at startup and `moqserver validate` reports. Errors never appear here; they give `422`.
+
+```json
+{
+  "endpoints": 12, "scenarios": 2, "sessions": 0, "warnings": [],
+  "diagnostics": [
+    {
+      "severity": "warning", "code": "W_UNDECLARED_VARIABLE",
+      "message": "{{host}} refers to a variable that is not declared under variables: in project.yml, so it is served as written.",
+      "file": "endpoints/get-user.yml", "field": "variants[0].body", "endpointId": "get-user", "variantName": "ok"
+    }
+  ]
+}
+```
+
+`code`, `file`, `field`, `endpointId` and `variantName` are absent when they don't apply. Codes are
+listed in [ERROR_CATALOG.md](ERROR_CATALOG.md); messages may be reworded.
 
 ---
 

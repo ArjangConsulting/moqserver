@@ -59,4 +59,6 @@ public enum ServerCapability: String, CaseIterable, Sendable {
     /// Request queries accept `increasing`: keys whose value must increase from each matched row to
     /// the next.
     case requestQueryIncreasing = "request-query-increasing"
+    /// `POST /_admin/reload` returns `diagnostics`: what validation warns about in the reloaded bundle.
+    case reloadDiagnostics = "reload-diagnostics"
 }

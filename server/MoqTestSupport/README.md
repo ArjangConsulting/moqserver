@@ -173,7 +173,8 @@ let calls = try client.callCount(for: "POST", path: "/checkout")
 try client.defineScenario("checkout-down", overrides: ["POST /checkout": "error"])
 try client.activateScenario("checkout-down")
 try client.selectVariant("error", for: "POST", path: "/graphql", operation: "GetUser")
-try client.reload()                                // re-read the bundle from disk
+// Re-read the bundle from disk; the result lists the state it dropped and the bundle's warnings.
+try client.reload()
 ```
 
 `async` tests use `client.asyncClient`, which offers every call without blocking a thread;

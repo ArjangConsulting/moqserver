@@ -219,10 +219,12 @@ shared server, scope the session check with `claims`.
 swaps it in for the global state and every live session. New and removed endpoints take effect
 immediately. Overrides, call counts and the active scenario survive for endpoints and variants that
 still exist; anything the new bundle can't keep is dropped and listed in the response's `warnings`.
+What validation warns about in the new bundle is listed separately, in `diagnostics`.
 Bundle scenarios replace the previous definitions in every session. If the bundle no longer
 validates, the server answers `422` and keeps serving the previous version.
 
 `serve --watch` does the same whenever a file in the bundle changes (polled once a second).
+Either way the server logs both lists as warnings.
 
 ## Recovery in Studio
 

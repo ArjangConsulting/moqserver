@@ -40,6 +40,25 @@ public data class MoqReloadSummary(
     val sessions: Int,
     /** Runtime state the new bundle could not keep. */
     val warnings: List<String>,
+    /**
+     * What validation warns about in the reloaded bundle. Empty from a server without the
+     * `reload-diagnostics` capability.
+     */
+    val diagnostics: List<MoqBundleDiagnostic> = emptyList(),
+)
+
+/** A validation finding about the bundle. */
+@Serializable
+public data class MoqBundleDiagnostic(
+    val severity: String,
+    /** Stable identifier such as `W_NO_DEFAULT_VARIANT`; [message] may be reworded. */
+    val code: String? = null,
+    val message: String,
+    /** Path inside the bundle, such as `endpoints/list-users.yml`. */
+    val file: String? = null,
+    val field: String? = null,
+    val endpointId: String? = null,
+    val variantName: String? = null,
 )
 
 @Serializable
