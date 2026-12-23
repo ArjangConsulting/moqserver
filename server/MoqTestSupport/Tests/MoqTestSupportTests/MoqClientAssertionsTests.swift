@@ -235,6 +235,36 @@ final class MoqClientAssertionsTests: XCTestCase {
         }
     }
 
+    func testSettingsAndVariablesAreNotRequestedFromAServerWithoutThem() async {
+        func expectMissing(_ capability: String, _ call: () async throws -> Void) async {
+            QueryStub.responses = [Self.bodyCapable]
+            let before = QueryStub.paths.count
+            do {
+                try await call()
+                XCTFail("expected \(capability) to be missing")
+            } catch {
+                XCTAssertEqual((error as? MoqMissingCapabilitiesError)?.missing, [capability])
+            }
+            XCTAssertEqual(QueryStub.paths.dropFirst(before), ["/_admin/version"])
+        }
+        let moq = client()
+        await expectMissing("server-settings") { _ = try moq.serverSettings() }
+        await expectMissing("project-variables") { _ = try moq.variables() }
+        await expectMissing("server-settings") { _ = try await moq.asyncClient.serverSettings() }
+        await expectMissing("project-variables") { _ = try await moq.asyncClient.variables() }
+    }
+
+    func testSettingsCheckTheCapabilityOnce() throws {
+        let settings = Data(
+            #"{"requireSession":true,"captureRequestHeaders":true,"captureRequestQuery":false,"captureRequestBodies":0,"maxBodySize":1}"#
+                .utf8)
+        QueryStub.responses = [Data(#"{"capabilities":["server-settings"]}"#.utf8), settings, settings]
+        let moq = client()
+        XCTAssertTrue(try moq.serverSettings().requireSession)
+        XCTAssertTrue(try moq.serverSettings().requireSession)
+        XCTAssertEqual(QueryStub.paths, ["/_admin/version", "/_admin/settings", "/_admin/settings"])
+    }
+
     func testAsyncComparisonsCheckTheCapability() async throws {
         QueryStub.responses = [Self.comparisonCapable, QueryStub.passing]
         let calls = try await client().asyncClient.assertRequest(

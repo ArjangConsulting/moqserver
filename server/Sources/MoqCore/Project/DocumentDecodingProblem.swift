@@ -30,9 +30,9 @@ public enum DocumentDecodingProblem {
     /// `variants[0].status` for the path to that field.
     private static func location(_ path: [any CodingKey]) -> String {
         path.reduce(into: "") { text, key in
-            // A mapping key made of digits also has an `intValue`; only a list position is spelled
-            // differently from its number ("Index 0").
-            if let index = key.intValue, key.stringValue != String(index) {
+            // A mapping key made of digits, such as `007`, also has an `intValue`; a decoder spells a
+            // list position "Index 7".
+            if let index = key.intValue, key.stringValue == "Index \(index)" {
                 text += "[\(index)]"
             } else {
                 text += text.isEmpty ? key.stringValue : ".\(key.stringValue)"

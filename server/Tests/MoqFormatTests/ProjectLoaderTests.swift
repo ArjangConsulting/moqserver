@@ -292,14 +292,14 @@ struct ProjectLoaderTests {
         #expect(error?.description == "Invalid project.yml at \(projectPath)/project.yml: \(expected)")
     }
 
-    @Test("A digit-only mapping key is named as a key, not as a list position")
-    func describesDigitKey() throws {
+    @Test("A digit-only mapping key is named as a key, not as a list position", arguments: ["1", "007"])
+    func describesDigitKey(key: String) throws {
         let projectPath = try makeTempProject(
-            manifestYAML: validManifestYAML + "\nscenarios:\n  \"1\":\n    description: no variants\n")
+            manifestYAML: validManifestYAML + "\nscenarios:\n  \"\(key)\":\n    description: no variants\n")
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
 
         let error = #expect(throws: ProjectLoadError.self) { try ProjectLoader().load(from: projectPath) }
-        #expect(error?.description.hasSuffix(": required key \"scenarios.1.variants\" is missing.") == true)
+        #expect(error?.description.hasSuffix(": required key \"scenarios.\(key).variants\" is missing.") == true)
     }
 
     @Test(

@@ -205,25 +205,45 @@ class MoqClientAssertionsTest {
         val json =
             """{"requireSession":true,"captureRequestHeaders":true,"captureRequestQuery":false,""" +
                 """"captureRequestBodies":1024,"maxBodySize":2048}"""
+        responses += """{"capabilities":["server-settings"]}"""
         responses += json
         responses += json
         val expected = MoqServerSettings(true, true, false, captureRequestBodies = 1024, maxBodySize = 2048)
         val client = MoqClient(baseUrl)
         assertEquals(expected, client.serverSettings())
         assertEquals(expected, runBlocking { client.suspending.serverSettings() })
-        assertEquals(listOf("/_admin/settings", "/_admin/settings"), sent.map { it.path })
+        assertEquals(listOf("/_admin/version", "/_admin/settings", "/_admin/settings"), sent.map { it.path })
     }
 
     @Test
     fun `variables decode in both clients`() {
         val json = """{"variables":[{"name":"baseURL","source":"argument"},{"name":"region","source":"project"}]}"""
+        responses += """{"capabilities":["project-variables"]}"""
         responses += json
         responses += json
         val expected = listOf(MoqVariable("baseURL", "argument"), MoqVariable("region", "project"))
         val client = MoqClient(baseUrl)
         assertEquals(expected, client.variables())
         assertEquals(expected, runBlocking { client.suspending.variables() })
-        assertEquals(listOf("/_admin/variables", "/_admin/variables"), sent.map { it.path })
+        assertEquals(listOf("/_admin/version", "/_admin/variables", "/_admin/variables"), sent.map { it.path })
+    }
+
+    @Test
+    fun `settings and variables are not requested from a server without them`() {
+        val client = MoqClient(baseUrl)
+        val calls =
+            listOf<Pair<String, () -> Unit>>(
+                "server-settings" to { client.serverSettings() },
+                "project-variables" to { client.variables() },
+                "server-settings" to { runBlocking { client.suspending.serverSettings() } },
+                "project-variables" to { runBlocking { client.suspending.variables() } },
+            )
+        for ((capability, call) in calls) {
+            responses += """{"capabilities":["request-query"]}"""
+            val error = assertFailsWith<MoqMissingCapabilitiesException> { call() }
+            assertEquals(listOf(capability), error.missing)
+        }
+        assertEquals(List(calls.size) { "/_admin/version" }, sent.map { it.path })
     }
 
     @Test

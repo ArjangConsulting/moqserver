@@ -92,7 +92,8 @@ failing later on a missing route. The capability names are listed in
 `serverSettings()` returns how the server was started (`GET /_admin/settings`): whether it requires a
 session, what it captures and its body limit. Use it to check a shared server before a suite relies on
 those options. `variables()` lists the project variables the bundle declares and where each value
-comes from (`GET /_admin/variables`), never the value.
+comes from (`GET /_admin/variables`), never the value. Both check the server's capabilities first and
+throw `MoqMissingCapabilitiesError` on a server that lacks the route, without sending it the request.
 
 ### Asserting what the app sent
 

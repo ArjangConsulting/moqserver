@@ -304,7 +304,9 @@ struct ProjectReloadTests {
             severity: .warning, message: "m", file: "endpoints/users.yml", field: "variants[0].body",
             code: .undeclaredVariable, endpointID: "users", variantName: "ok")
         let source = Source(
-            RuntimeProjectSnapshot(endpoints: [endpoint("/users")], scenarios: [:], diagnostics: [warning]))
+            RuntimeProjectSnapshot(
+                endpoints: [endpoint("/users")], scenarios: [:],
+                diagnostics: [ValidationDiagnostic(severity: .error, message: "e"), warning]))
         let app = try await buildApp(store: store, reloadSource: { try source.load() })
         defer { await app.shutdownAfterTest() }
         try await app.test(.post, "/_admin/reload") { res async in

@@ -132,6 +132,8 @@ private final class RoutingStub: URLProtocol {
         case ("POST", "/_admin/sessions"): return (200, #"{"id":"s-1"}"#)
         case ("GET", "/_admin/sessions"):
             return (200, #"[{"id":"s-1","createdAt":0,"lastUsedAt":0,"expiresAt":1800}]"#)
+        case ("GET", "/_admin/version"):
+            return (200, #"{"capabilities":["server-settings","project-variables"]}"#)
         case ("GET", "/_admin/settings"):
             return (
                 200,

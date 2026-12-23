@@ -138,16 +138,25 @@ public class MoqClient(
     public fun serverInfo(): MoqServerInfo =
         json.decodeFromString(MoqServerInfo.serializer(), send("GET", "/_admin/version"))
 
-    /** How the server was started. Needs the `server-settings` capability; an older server answers 404. */
-    public fun serverSettings(): MoqServerSettings =
-        json.decodeFromString(MoqServerSettings.serializer(), send("GET", "/_admin/settings"))
+    /**
+     * How the server was started. Checks once that the server has the `server-settings` capability and
+     * throws [MoqMissingCapabilitiesException] without asking for the settings when it doesn't: an
+     * older server would record the request in its history as unmatched.
+     */
+    public fun serverSettings(): MoqServerSettings {
+        confirmCapabilities(listOf("server-settings"))
+        return json.decodeFromString(MoqServerSettings.serializer(), send("GET", "/_admin/settings"))
+    }
 
     /**
-     * The project variables the bundle declares, sorted by name. Needs the `project-variables`
-     * capability; an older server answers 404.
+     * The project variables the bundle declares, sorted by name. Checks once that the server has the
+     * `project-variables` capability and throws [MoqMissingCapabilitiesException], as [serverSettings]
+     * does, when it doesn't.
      */
-    public fun variables(): List<MoqVariable> =
-        json.decodeFromString(VariableListWire.serializer(), send("GET", "/_admin/variables")).variables
+    public fun variables(): List<MoqVariable> {
+        confirmCapabilities(listOf("project-variables"))
+        return json.decodeFromString(VariableListWire.serializer(), send("GET", "/_admin/variables")).variables
+    }
 
     /** Throws [MoqMissingCapabilitiesException] unless the server supports every capability named. */
     public fun requireCapabilities(vararg capabilities: String) {
@@ -160,6 +169,14 @@ public class MoqClient(
             }
         val missing = capabilities.filter { info?.supports(it) != true }
         if (missing.isNotEmpty()) throw MoqMissingCapabilitiesException(missing, info)
+    }
+
+    /** Checks, once per client and its session clients, that the server supports [capabilities]. */
+    private fun confirmCapabilities(capabilities: List<String>) {
+        val missing = capabilities.filter { it !in confirmedCapabilities }
+        if (missing.isEmpty()) return
+        requireCapabilities(*missing.toTypedArray())
+        confirmedCapabilities.addAll(missing)
     }
 
     /** Live sessions on the server, oldest first. */
@@ -202,11 +219,7 @@ public class MoqClient(
      * older server would ignore them and count every request.
      */
     public fun query(query: MoqRequestQuery): MoqRequestQueryResult {
-        val missing = query.requiredCapabilities.filter { it !in confirmedCapabilities }
-        if (missing.isNotEmpty()) {
-            requireCapabilities(*missing.toTypedArray())
-            confirmedCapabilities.addAll(missing)
-        }
+        confirmCapabilities(query.requiredCapabilities)
         return json.decodeFromString(
             MoqRequestQueryResult.serializer(),
             send("POST", "/_admin/requests/query", json.encodeToString(RequestQueryWire.serializer(), query.wire())),

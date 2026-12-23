@@ -12,7 +12,7 @@ public struct RuntimeProjectSnapshot: Sendable {
     public let scenarios: [String: [String: String]]
     /// The credential names to redact from now on; `nil` keeps the current ones.
     public let credentialNames: CredentialNames?
-    /// What validation reported about the bundle.
+    /// What validation warns about in the bundle. One with errors is never served.
     public let diagnostics: [ValidationDiagnostic]
     /// The variables the bundle declares, as this run resolved them; `nil` keeps the current list.
     public let variables: [ServerVariable]?
@@ -24,7 +24,7 @@ public struct RuntimeProjectSnapshot: Sendable {
         self.endpoints = endpoints
         self.scenarios = scenarios
         self.credentialNames = credentialNames
-        self.diagnostics = diagnostics
+        self.diagnostics = diagnostics.filter { $0.severity == .warning }
         self.variables = variables
     }
 }
@@ -142,7 +142,7 @@ extension InMemoryMockStore {
         return ReloadSummary(
             endpoints: snapshot.endpoints.count, scenarios: snapshot.scenarios.count,
             sessions: sessions.count, warnings: warnings,
-            diagnostics: snapshot.diagnostics.filter { $0.severity == .warning }.map(ReloadDiagnostic.init))
+            diagnostics: snapshot.diagnostics.map(ReloadDiagnostic.init))
     }
 
     func applyProject(_ snapshot: RuntimeProjectSnapshot, scope: String) -> [String] {

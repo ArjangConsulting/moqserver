@@ -228,10 +228,7 @@ extension MoqClient {
     /// Checks once per client, and its session clients, that the server supports what `query` relies
     /// on: an older server would ignore body expectations or comparisons and count every request.
     func requireCapabilities(for query: MoqRequestQuery) throws {
-        let missing = query.requiredCapabilities.filter { !capabilityCache.isConfirmed($0) }
-        guard !missing.isEmpty else { return }
-        try Self.check(missing, against: Result { try serverInfo() })
-        missing.forEach(capabilityCache.confirm)
+        try confirmCapabilities(query.requiredCapabilities)
     }
 
     static func sessionQuery(claims: [String: String], includeUnattributed: Bool, since: Double?) -> MoqRequestQuery {
@@ -343,13 +340,7 @@ struct MoqVariantSelection: Encodable {
 
 extension MoqAsyncClient {
     public func query(_ query: MoqRequestQuery) async throws -> MoqRequestQueryResult {
-        let missing = query.requiredCapabilities.filter { !client.capabilityCache.isConfirmed($0) }
-        if !missing.isEmpty {
-            let info: Result<MoqServerInfo, Error>
-            do { info = .success(try await serverInfo()) } catch { info = .failure(error) }
-            try MoqClient.check(missing, against: info)
-            missing.forEach(client.capabilityCache.confirm)
-        }
+        try await confirmCapabilities(query.requiredCapabilities)
         return try MoqClient.decode(
             MoqRequestQueryResult.self,
             from: await client.sendAsync("POST", url: client.requestQueryURL, json: MoqClient.json(query)))

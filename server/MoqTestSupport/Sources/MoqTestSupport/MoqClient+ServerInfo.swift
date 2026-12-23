@@ -97,20 +97,36 @@ extension MoqClient {
         try Self.decode(MoqServerInfo.self, from: send("GET", url: versionURL))
     }
 
-    /// How the server was started. Needs the `server-settings` capability; an older server answers 404.
+    /// How the server was started. Checks once that the server has the `server-settings` capability and
+    /// throws ``MoqMissingCapabilitiesError`` without asking for the settings when it doesn't: an older
+    /// server would record the request in its history as unmatched.
     public func serverSettings() throws -> MoqServerSettings {
-        try Self.decode(MoqServerSettings.self, from: send("GET", url: settingsURL))
+        try confirmCapabilities([Self.serverSettingsCapability])
+        return try Self.decode(MoqServerSettings.self, from: send("GET", url: settingsURL))
     }
 
-    /// The project variables the bundle declares, sorted by name. Needs the `project-variables`
-    /// capability; an older server answers 404.
+    /// The project variables the bundle declares, sorted by name. Checks once that the server has the
+    /// `project-variables` capability and throws ``MoqMissingCapabilitiesError``, as ``serverSettings()``
+    /// does, when it doesn't.
     public func variables() throws -> [MoqVariable] {
-        try Self.decode(MoqVariableList.self, from: send("GET", url: variablesURL)).variables
+        try confirmCapabilities([Self.projectVariablesCapability])
+        return try Self.decode(MoqVariableList.self, from: send("GET", url: variablesURL)).variables
     }
 
     /// Throws ``MoqMissingCapabilitiesError`` unless the server supports every capability named.
     public func requireCapabilities(_ capabilities: String...) throws {
         try Self.check(capabilities, against: Result { try serverInfo() })
+    }
+
+    static let serverSettingsCapability = "server-settings"
+    static let projectVariablesCapability = "project-variables"
+
+    /// Checks, once per client and its session clients, that the server supports `capabilities`.
+    func confirmCapabilities(_ capabilities: [String]) throws {
+        let missing = capabilities.filter { !capabilityCache.isConfirmed($0) }
+        guard !missing.isEmpty else { return }
+        try Self.check(missing, against: Result { try serverInfo() })
+        missing.forEach(capabilityCache.confirm)
     }
 
     static func check(_ capabilities: [String], against result: Result<MoqServerInfo, Error>) throws {
@@ -131,15 +147,29 @@ extension MoqAsyncClient {
     }
 
     public func serverSettings() async throws -> MoqServerSettings {
-        try MoqClient.decode(MoqServerSettings.self, from: await client.sendAsync("GET", url: client.settingsURL))
+        try await confirmCapabilities([MoqClient.serverSettingsCapability])
+        return try MoqClient.decode(MoqServerSettings.self, from: await client.sendAsync("GET", url: client.settingsURL))
     }
 
     public func variables() async throws -> [MoqVariable] {
-        try MoqClient.decode(MoqVariableList.self, from: await client.sendAsync("GET", url: client.variablesURL))
+        try await confirmCapabilities([MoqClient.projectVariablesCapability])
+        return try MoqClient.decode(MoqVariableList.self, from: await client.sendAsync("GET", url: client.variablesURL))
             .variables
     }
 
     public func requireCapabilities(_ capabilities: String...) async throws {
+        try await check(capabilities)
+    }
+
+    /// ``MoqClient/confirmCapabilities(_:)`` without blocking.
+    func confirmCapabilities(_ capabilities: [String]) async throws {
+        let missing = capabilities.filter { !client.capabilityCache.isConfirmed($0) }
+        guard !missing.isEmpty else { return }
+        try await check(missing)
+        missing.forEach(client.capabilityCache.confirm)
+    }
+
+    private func check(_ capabilities: [String]) async throws {
         let result: Result<MoqServerInfo, Error>
         do { result = .success(try await serverInfo()) } catch { result = .failure(error) }
         try MoqClient.check(capabilities, against: result)
