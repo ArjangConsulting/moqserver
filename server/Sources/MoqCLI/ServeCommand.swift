@@ -236,7 +236,8 @@ public struct ServeCommand: AsyncParsableCommand {
             headers: redactHeaders, queryParameters: redactQueryParameters, exceptHeaders: exceptHeaders,
             exceptQueryParameters: exceptQueryParameters)
         logger.info("Loading project from \(project)")
-        let loadedProject = try await loadProject(into: store, credentialFlags: flags, overrides: overrides)
+        let prepared = try await loadProject(into: store, credentialFlags: flags, overrides: overrides)
+        let loadedProject = prepared.project
         let addons = try activateAddons(for: loadedProject)
 
         let endpoints = await store.allEndpoints()
@@ -258,7 +259,7 @@ public struct ServeCommand: AsyncParsableCommand {
             store: store, config: serverConfig, addons: addons, requireSession: requireSession,
             requestBodyCaptureLimit: captureRequestBodies, captureRequestHeaders: captureRequestHeaders,
             captureRequestQuery: captureRequestQuery, credentialNames: flags.names(for: loadedProject),
-            maxRequestBodySize: maxBodySize, cors: cors, tls: tls,
+            variables: ServerVariable.list(prepared.variables), maxRequestBodySize: maxBodySize, cors: cors, tls: tls,
             reloadSource: {
                 try Self.prepare(path: projectPath, credentialFlags: flags, overrides: overrides).snapshot
             },
@@ -307,7 +308,8 @@ public struct ServeCommand: AsyncParsableCommand {
         let snapshot = RuntimeProjectSnapshot(
             endpoints: try ProjectToRuntimeConverter.convert(project, variables: variables),
             scenarios: ProjectToRuntimeConverter.scenarioOverrides(project),
-            credentialNames: credentialFlags.names(for: project), diagnostics: diagnostics)
+            credentialNames: credentialFlags.names(for: project), diagnostics: diagnostics,
+            variables: ServerVariable.list(variables))
         return PreparedProject(project: project, diagnostics: diagnostics, variables: variables, snapshot: snapshot)
     }
 
@@ -360,7 +362,7 @@ public struct ServeCommand: AsyncParsableCommand {
     /// the bundle cannot take and a conversion error each print why and abort.
     func loadProject(
         into store: InMemoryMockStore, credentialFlags: CredentialFlags, overrides: VariableOverrides
-    ) async throws -> MoqProject {
+    ) async throws -> PreparedProject {
         let prepared: PreparedProject
         do {
             prepared = try Self.prepare(path: project, credentialFlags: credentialFlags, overrides: overrides)
@@ -404,7 +406,7 @@ public struct ServeCommand: AsyncParsableCommand {
                 "endpoints": "\(prepared.snapshot.endpoints.count)",
             ])
         print("Loaded project \"\(prepared.project.manifest.name)\" from \(project)")
-        return prepared.project
+        return prepared
     }
 
     private static func printDiagnostics(_ diagnostics: [ValidationDiagnostic]) {

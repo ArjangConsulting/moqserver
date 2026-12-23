@@ -1,5 +1,6 @@
 import Foundation
 import HTTPTypes
+import MoqCore
 import MoqRuntimeTestSupport
 import Testing
 import Vapor
@@ -61,6 +62,38 @@ struct ServerInfoTests {
         try await app.test(.get, "/_admin/settings", headers: ["Authorization": "Bearer admin-token"]) { res async in
             #expect(res.status == .ok)
             #expect(!res.body.string.contains("admin-token"))
+        }
+    }
+
+    @Test("GET /_admin/variables lists names and sources, never values, and ignores the session")
+    func variablesRoute() async throws {
+        let resolved = try ProjectVariables.resolve(
+            declared: ["region": "hidden-default", "baseURL": "hidden-default", "token": "hidden-default"],
+            overrides: VariableOverrides(
+                arguments: ["baseURL=hidden-argument"], environment: ["MOQ_VAR_token": "hidden-environment"]))
+        let app = try await buildApp(store: InMemoryMockStore(), variables: ServerVariable.list(resolved))
+        defer { await app.shutdownAfterTest() }
+        try await app.test(.get, "/_admin/variables", headers: ["X-Mock-Session": "no-such-session"]) { res async in
+            #expect(res.status == .ok)
+            let list = try? res.content.decode(ServerVariableList.self)
+            #expect(
+                list?.variables == [
+                    ServerVariable(name: "baseURL", source: .argument),
+                    ServerVariable(name: "region", source: .project),
+                    ServerVariable(name: "token", source: .environment),
+                ])
+            #expect(!res.body.string.contains("hidden"))
+        }
+    }
+
+    @Test("GET /_admin/variables is empty without variables and needs admin credentials when configured")
+    func variablesEmptyAndProtected() async throws {
+        let app = try await buildApp(
+            store: InMemoryMockStore(), config: ServerConfig(admin: .init(bearerToken: "admin-token")))
+        defer { await app.shutdownAfterTest() }
+        try await app.test(.get, "/_admin/variables") { res async in #expect(res.status == .unauthorized) }
+        try await app.test(.get, "/_admin/variables", headers: ["Authorization": "Bearer admin-token"]) { res async in
+            #expect(res.body.string == #"{"variables":[]}"#)
         }
     }
 

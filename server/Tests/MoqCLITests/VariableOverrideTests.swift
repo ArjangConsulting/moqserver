@@ -129,6 +129,10 @@ struct VariableOverrideTests {
             overrides: try VariableOverrides(arguments: ["baseURL=http://arg.example.test"], environment: environment))
         #expect(try body(of: both.snapshot)["self"] == "http://arg.example.test/profile")
         #expect(both.variables.source(of: "baseURL") == .argument)
+        #expect(
+            both.snapshot.variables == [
+                ServerVariable(name: "baseURL", source: .argument), ServerVariable(name: "greeting", source: .project),
+            ])
         #expect(ServeCommand.describeOverrides(both.variables) == ["baseURL (argument)"])
         #expect(try body(of: both.snapshot)["greeting"] == "hello")
     }

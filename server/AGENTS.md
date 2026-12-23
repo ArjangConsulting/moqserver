@@ -204,7 +204,7 @@ the `MOQ_VAR_` environment (the argument wins) and pass them to `prepare(...)` f
 every reload, so a reload keeps the overrides and picks up changed defaults. An override for an
 undeclared name stops startup, and a reload whose bundle no longer declares an overridden variable
 fails and leaves the previous snapshot serving. Logs and errors name variables and where a value
-came from, never the value. Authoring is `moq-author variable`; `moq-format` advertises the
+came from, never the value; so does `GET /_admin/variables` (`RuntimeVariables`). Authoring is `moq-author variable`; `moq-format` advertises the
 `project-variables` capability and Studio refuses a service without it. `moq-mcp` has no variable
 tool, since it takes no new tools.
 

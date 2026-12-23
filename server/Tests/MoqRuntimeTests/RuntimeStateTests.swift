@@ -322,6 +322,34 @@ struct ProjectReloadTests {
         }
     }
 
+    @Test("The variable list follows a successful reload and survives a failed one")
+    func reloadUpdatesVariables() async throws {
+        let store = InMemoryMockStore()
+        await store.register(endpoint("/users"))
+        let source = Source(
+            RuntimeProjectSnapshot(
+                endpoints: [endpoint("/users")], scenarios: [:],
+                variables: [ServerVariable(name: "region", source: .project)]))
+        let app = try await buildApp(
+            store: store, variables: [ServerVariable(name: "baseURL", source: .argument)],
+            reloadSource: { try source.load() })
+        defer { await app.shutdownAfterTest() }
+        let before = ServerVariableList(variables: [ServerVariable(name: "baseURL", source: .argument)])
+        try await app.test(.get, "/_admin/variables") { res async in
+            #expect((try? res.content.decode(ServerVariableList.self)) == before)
+        }
+        try await app.test(.post, "/_admin/reload") { res async in #expect(res.status == .ok) }
+        let after = ServerVariableList(variables: [ServerVariable(name: "region", source: .project)])
+        try await app.test(.get, "/_admin/variables") { res async in
+            #expect((try? res.content.decode(ServerVariableList.self)) == after)
+        }
+        source.fail(Broken())
+        try await app.test(.post, "/_admin/reload") { res async in #expect(res.status == .unprocessableContent) }
+        try await app.test(.get, "/_admin/variables") { res async in
+            #expect((try? res.content.decode(ServerVariableList.self)) == after)
+        }
+    }
+
     @Test("A failed reload keeps serving the previous project")
     func failedReloadKeepsProject() async throws {
         let store = InMemoryMockStore()

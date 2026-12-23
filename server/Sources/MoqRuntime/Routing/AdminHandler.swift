@@ -14,17 +14,21 @@ public struct AdminHandler: Sendable {
     let settings: ServerSettings
     /// Which header and query parameter names are credentials.
     let credentialNames: RuntimeCredentialNames
+    /// The project variables in effect, by name and source.
+    let variables: RuntimeVariables
 
     public init(
         store: any MockStoring, config: ServerConfig? = nil, reloader: MockReloader? = nil,
         settings: ServerSettings = ServerSettings(),
-        credentialNames: RuntimeCredentialNames = RuntimeCredentialNames()
+        credentialNames: RuntimeCredentialNames = RuntimeCredentialNames(),
+        variables: RuntimeVariables = RuntimeVariables()
     ) {
         self.store = store
         self.config = config
         self.reloader = reloader
         self.settings = settings
         self.credentialNames = credentialNames
+        self.variables = variables
     }
 
     /// GET /_admin/endpoints — list all endpoints with variants and active variant.

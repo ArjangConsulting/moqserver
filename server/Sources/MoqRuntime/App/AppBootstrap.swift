@@ -27,6 +27,7 @@ public func buildApp(
     captureRequestHeaders: Bool = false,
     captureRequestQuery: Bool = false,
     credentialNames: CredentialNames = .builtIn,
+    variables: [ServerVariable] = [],
     maxRequestBodySize: Int = MockRouter.defaultMaxBodySize,
     cors: Bool = false,
     tls: TLSFiles? = nil,
@@ -38,7 +39,7 @@ public func buildApp(
         store: store, config: config, authValidator: authValidator, requestValidator: requestValidator,
         addons: addons, requireSession: requireSession, requestBodyCaptureLimit: requestBodyCaptureLimit,
         captureRequestHeaders: captureRequestHeaders, captureRequestQuery: captureRequestQuery,
-        credentialNames: credentialNames,
+        credentialNames: credentialNames, variables: variables,
         maxRequestBodySize: maxRequestBodySize, cors: cors, tls: tls, reloadSource: reloadSource,
         hostname: hostname, port: port
     ).app
@@ -56,6 +57,7 @@ public func buildMockServer(
     captureRequestHeaders: Bool = false,
     captureRequestQuery: Bool = false,
     credentialNames: CredentialNames = .builtIn,
+    variables: [ServerVariable] = [],
     maxRequestBodySize: Int = MockRouter.defaultMaxBodySize,
     cors: Bool = false,
     tls: TLSFiles? = nil,
@@ -95,6 +97,7 @@ public func buildMockServer(
         : addons
 
     let runtimeCredentialNames = RuntimeCredentialNames(credentialNames)
+    let runtimeVariables = RuntimeVariables(variables)
     let handler = MockHandler(
         store: store,
         config: config,
@@ -118,7 +121,8 @@ public func buildMockServer(
     var reloader: MockReloader?
     if let reloadSource, let root = store as? InMemoryMockStore {
         reloader = MockReloader(
-            store: root, table: table, source: reloadSource, credentialNames: runtimeCredentialNames)
+            store: root, table: table, source: reloadSource, credentialNames: runtimeCredentialNames,
+            variables: runtimeVariables)
     }
 
     let adminHandler = AdminHandler(
@@ -127,7 +131,7 @@ public func buildMockServer(
             requireSession: requireSession, captureRequestHeaders: captureRequestHeaders,
             captureRequestQuery: captureRequestQuery, captureRequestBodies: requestBodyCaptureLimit,
             maxBodySize: maxRequestBodySize),
-        credentialNames: runtimeCredentialNames)
+        credentialNames: runtimeCredentialNames, variables: runtimeVariables)
     let adminRouter = AdminRouter(handler: adminHandler)
     adminRouter.registerRoutes(on: app)
 

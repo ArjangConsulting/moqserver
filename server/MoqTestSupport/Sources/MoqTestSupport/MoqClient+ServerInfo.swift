@@ -41,6 +41,22 @@ public struct MoqServerSettings: Codable, Equatable, Sendable {
     }
 }
 
+/// A project variable the served bundle declares. The server never reports its value.
+public struct MoqVariable: Codable, Equatable, Sendable {
+    public let name: String
+    /// Where the value in use comes from: `project`, `environment` or `argument`.
+    public let source: String
+
+    public init(name: String, source: String) {
+        self.name = name
+        self.source = source
+    }
+}
+
+struct MoqVariableList: Decodable {
+    let variables: [MoqVariable]
+}
+
 /// Capabilities a client has confirmed, so checks that run before every query cost one request.
 final class MoqCapabilityCache: @unchecked Sendable {
     private let lock = NSLock()
@@ -74,6 +90,7 @@ public struct MoqMissingCapabilitiesError: Error, CustomStringConvertible, Senda
 extension MoqClient {
     var versionURL: URL { baseURL.appendingPathComponent("_admin/version") }
     var settingsURL: URL { baseURL.appendingPathComponent("_admin/settings") }
+    var variablesURL: URL { baseURL.appendingPathComponent("_admin/variables") }
 
     /// The server's release, commit and capabilities.
     public func serverInfo() throws -> MoqServerInfo {
@@ -83,6 +100,12 @@ extension MoqClient {
     /// How the server was started. Needs the `server-settings` capability; an older server answers 404.
     public func serverSettings() throws -> MoqServerSettings {
         try Self.decode(MoqServerSettings.self, from: send("GET", url: settingsURL))
+    }
+
+    /// The project variables the bundle declares, sorted by name. Needs the `project-variables`
+    /// capability; an older server answers 404.
+    public func variables() throws -> [MoqVariable] {
+        try Self.decode(MoqVariableList.self, from: send("GET", url: variablesURL)).variables
     }
 
     /// Throws ``MoqMissingCapabilitiesError`` unless the server supports every capability named.
@@ -109,6 +132,11 @@ extension MoqAsyncClient {
 
     public func serverSettings() async throws -> MoqServerSettings {
         try MoqClient.decode(MoqServerSettings.self, from: await client.sendAsync("GET", url: client.settingsURL))
+    }
+
+    public func variables() async throws -> [MoqVariable] {
+        try MoqClient.decode(MoqVariableList.self, from: await client.sendAsync("GET", url: client.variablesURL))
+            .variables
     }
 
     public func requireCapabilities(_ capabilities: String...) async throws {

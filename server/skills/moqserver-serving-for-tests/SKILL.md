@@ -45,7 +45,8 @@ runs the same structural + semantic validation `serve` runs at startup, without 
 it as a fast pre-flight check in a pipeline, separate from actually serving traffic.
 
 `GET /_admin/settings` reports how a running server was started (`--require-session`, the
-`--capture-request-*` options, `--max-body-size`), so check it instead of sending a probe request.
+`--capture-request-*` options, `--max-body-size`), so check it instead of sending a probe request. `GET /_admin/variables` lists the declared project
+variables and whether each value comes from the project, the environment or an argument, never the value.
 
 ## Driving scenarios from a test
 

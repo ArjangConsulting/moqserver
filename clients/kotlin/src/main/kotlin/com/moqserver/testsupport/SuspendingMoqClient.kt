@@ -64,6 +64,8 @@ public class SuspendingMoqClient(public val client: MoqClient) {
 
     public suspend fun serverSettings(): MoqServerSettings = io { serverSettings() }
 
+    public suspend fun variables(): List<MoqVariable> = io { variables() }
+
     public suspend fun requireCapabilities(vararg capabilities: String): Unit =
         io { requireCapabilities(*capabilities) }
 

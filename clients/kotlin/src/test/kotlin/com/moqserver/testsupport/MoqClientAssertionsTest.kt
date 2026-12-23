@@ -215,6 +215,18 @@ class MoqClientAssertionsTest {
     }
 
     @Test
+    fun `variables decode in both clients`() {
+        val json = """{"variables":[{"name":"baseURL","source":"argument"},{"name":"region","source":"project"}]}"""
+        responses += json
+        responses += json
+        val expected = listOf(MoqVariable("baseURL", "argument"), MoqVariable("region", "project"))
+        val client = MoqClient(baseUrl)
+        assertEquals(expected, client.variables())
+        assertEquals(expected, runBlocking { client.suspending.variables() })
+        assertEquals(listOf("/_admin/variables", "/_admin/variables"), sent.map { it.path })
+    }
+
+    @Test
     fun `serverInfo decodes and requireCapabilities names what is missing`() {
         responses += """{"version":"1.2.3","commit":"abc","capabilities":["request-query"]}"""
         val info = MoqClient(baseUrl).serverInfo()

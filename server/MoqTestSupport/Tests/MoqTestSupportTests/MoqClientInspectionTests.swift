@@ -73,6 +73,14 @@ final class MoqClientInspectionTests: XCTestCase {
         XCTAssertEqual(RoutingStub.lastURL?.path, "/_admin/settings")
     }
 
+    func testVariablesDecode() async throws {
+        let expected = [MoqVariable(name: "baseURL", source: "argument"), MoqVariable(name: "region", source: "project")]
+        XCTAssertEqual(try client().variables(), expected)
+        let variables = try await client().asyncClient.variables()
+        XCTAssertEqual(variables, expected)
+        XCTAssertEqual(RoutingStub.lastURL?.path, "/_admin/variables")
+    }
+
     func testAsyncRejectionIsTyped() async {
         do {
             try await client().asyncClient.selectVariant("x", for: "GET", path: "/rejected")
@@ -129,6 +137,11 @@ private final class RoutingStub: URLProtocol {
                 200,
                 #"{"requireSession":true,"captureRequestHeaders":true,"captureRequestQuery":false,"#
                     + #""captureRequestBodies":1024,"maxBodySize":2048}"#
+            )
+        case ("GET", "/_admin/variables"):
+            return (
+                200,
+                #"{"variables":[{"name":"baseURL","source":"argument"},{"name":"region","source":"project"}]}"#
             )
         case ("POST", "/_admin/reload"): return (200, #"{"endpoints":2,"scenarios":0,"sessions":1,"warnings":[]}"#)
         case (_, let path) where path.contains("rejected"): return (404, "missing")

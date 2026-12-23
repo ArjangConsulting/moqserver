@@ -19,7 +19,8 @@ extension AdminHandler {
             throw Abort(.notFound, reason: "Unknown mock session. Create one with POST /_admin/sessions.")
         }
         return AdminHandler(
-            store: session, config: config, settings: settings, credentialNames: credentialNames)
+            store: session, config: config, settings: settings, credentialNames: credentialNames,
+            variables: variables)
     }
 
     /// POST /_admin/requests/query — evaluates a ``RequestQuery`` over the caller's history.
@@ -106,6 +107,10 @@ extension AdminRouter {
         admin.get("settings") { req async throws -> ServerSettings in
             try handler.requireAdminAuth(req: req)
             return handler.settings
+        }
+        admin.get("variables") { req async throws -> ServerVariableList in
+            try handler.requireAdminAuth(req: req)
+            return ServerVariableList(variables: handler.variables.current)
         }
         admin.get("requests") { req async throws -> [RequestTrace] in
             try await handler.runtime(req: req).recentRequests()

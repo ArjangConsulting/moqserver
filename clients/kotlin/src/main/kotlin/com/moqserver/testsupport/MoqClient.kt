@@ -142,6 +142,13 @@ public class MoqClient(
     public fun serverSettings(): MoqServerSettings =
         json.decodeFromString(MoqServerSettings.serializer(), send("GET", "/_admin/settings"))
 
+    /**
+     * The project variables the bundle declares, sorted by name. Needs the `project-variables`
+     * capability; an older server answers 404.
+     */
+    public fun variables(): List<MoqVariable> =
+        json.decodeFromString(VariableListWire.serializer(), send("GET", "/_admin/variables")).variables
+
     /** Throws [MoqMissingCapabilitiesException] unless the server supports every capability named. */
     public fun requireCapabilities(vararg capabilities: String) {
         val info =

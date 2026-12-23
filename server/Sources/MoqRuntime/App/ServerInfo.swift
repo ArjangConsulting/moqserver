@@ -63,4 +63,7 @@ public enum ServerCapability: String, CaseIterable, Sendable {
     case reloadDiagnostics = "reload-diagnostics"
     /// `GET /_admin/settings` reports the launch options a client can depend on.
     case serverSettings = "server-settings"
+    /// Response headers and text bodies render `{{name}}` from the bundle's `variables:`, with
+    /// `--variable` and `MOQ_VAR_` overrides, and `GET /_admin/variables` lists the names in effect.
+    case projectVariables = "project-variables"
 }

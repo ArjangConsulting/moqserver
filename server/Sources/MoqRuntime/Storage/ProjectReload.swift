@@ -14,15 +14,18 @@ public struct RuntimeProjectSnapshot: Sendable {
     public let credentialNames: CredentialNames?
     /// What validation reported about the bundle.
     public let diagnostics: [ValidationDiagnostic]
+    /// The variables the bundle declares, as this run resolved them; `nil` keeps the current list.
+    public let variables: [ServerVariable]?
 
     public init(
         endpoints: [Endpoint], scenarios: [String: [String: String]], credentialNames: CredentialNames? = nil,
-        diagnostics: [ValidationDiagnostic] = []
+        diagnostics: [ValidationDiagnostic] = [], variables: [ServerVariable]? = nil
     ) {
         self.endpoints = endpoints
         self.scenarios = scenarios
         self.credentialNames = credentialNames
         self.diagnostics = diagnostics
+        self.variables = variables
     }
 }
 
@@ -83,15 +86,17 @@ public actor MockReloader {
     let table: MockRouteTable
     let source: RuntimeProjectSource
     let credentialNames: RuntimeCredentialNames?
+    let variables: RuntimeVariables?
 
     public init(
         store: InMemoryMockStore, table: MockRouteTable, source: @escaping RuntimeProjectSource,
-        credentialNames: RuntimeCredentialNames? = nil
+        credentialNames: RuntimeCredentialNames? = nil, variables: RuntimeVariables? = nil
     ) {
         self.store = store
         self.table = table
         self.source = source
         self.credentialNames = credentialNames
+        self.variables = variables
     }
 
     public func reload() async throws -> ReloadSummary {
@@ -107,6 +112,7 @@ public actor MockReloader {
         let summary = await store.replaceProject(snapshot)
         table.replace(with: snapshot.endpoints)
         if let names = snapshot.credentialNames { credentialNames?.replace(with: names) }
+        if let resolved = snapshot.variables { variables?.replace(with: resolved) }
         for warning in summary.warnings {
             logger.warning("Reload: \(warning)")
         }

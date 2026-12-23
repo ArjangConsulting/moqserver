@@ -117,7 +117,9 @@ MOQ_VAR_baseURL=http://10.0.2.2:8080 moqserver serve --project my-api.moqproj --
 ```
 
 `moqserver validate` takes the same `--variable` option and environment, prints the same override lines,
-and also reports an override the bundle cannot take.
+and also reports an override the bundle cannot take. On a running server, `GET /_admin/variables`
+lists the declared names and where each value comes from
+([admin API](ADMIN_API.md#get-_adminvariables)).
 
 ## 2. Project Format (`.moqproj`)
 

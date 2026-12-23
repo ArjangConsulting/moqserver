@@ -77,6 +77,16 @@ public data class MoqServerSettings(
     val maxBodySize: Long,
 )
 
+/**
+ * A project variable the served bundle declares; the server never reports its value. [source] says
+ * where the value in use comes from: `project`, `environment` or `argument`.
+ */
+@Serializable
+public data class MoqVariable(val name: String, val source: String)
+
+@Serializable
+internal data class VariableListWire(val variables: List<MoqVariable>)
+
 /** What `GET /_admin/version` reports. [version] and [commit] are `null` for a server built from source. */
 @Serializable
 public data class MoqServerInfo(

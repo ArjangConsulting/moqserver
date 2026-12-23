@@ -326,7 +326,7 @@ before relying on them instead of probing each feature.
     "request-headers", "request-rejections", "request-query", "limited-overrides", "request-query-parameters",
     "credential-name-lists", "request-bodies", "request-body-predicates", "request-body-redaction",
     "request-query-strict-fields", "request-query-distinct", "request-query-increasing",
-    "reload-diagnostics", "server-settings"
+    "reload-diagnostics", "server-settings", "project-variables"
   ]
 }
 ```
@@ -354,6 +354,7 @@ source builds pinned to a commit, too. A server without this route predates all 
 | `request-query-increasing` | Request queries accept `increasing`: keys whose value must increase from each matched row to the next |
 | `reload-diagnostics` | `POST /_admin/reload` returns `diagnostics`: the validation warnings of the reloaded bundle |
 | `server-settings` | `GET /_admin/settings` reports the launch options a client can depend on ([settings](#get-_adminsettings)) |
+| `project-variables` | Response headers and text bodies render `{{name}}` from the bundle's `variables:`, with `--variable` and `MOQ_VAR_<name>` overrides, and `GET /_admin/variables` lists the names in effect ([variables](#get-_adminvariables)) |
 
 Capability names are permanent. New behaviours add a name; a name disappears only with the
 behaviour it describes.
@@ -388,6 +389,29 @@ The values are fixed for the life of the process and the same for every session,
 is ignored. The response never includes credentials, config file contents, redacted names, addresses
 or file paths. Like every admin route, it needs admin credentials when the config file sets them, and
 is open to any caller when it doesn't.
+
+---
+
+### GET `/_admin/variables`
+
+Lists the [project variables](API_GUIDE.md#project-variables) the served bundle declares, sorted by
+name, and where the value in use comes from. Capability: `project-variables`.
+
+```json
+{
+  "variables": [
+    { "name": "baseURL", "source": "argument" },
+    { "name": "region", "source": "project" }
+  ]
+}
+```
+
+`source` is `project` (the default in `project.yml`), `environment` (`MOQ_VAR_<name>`) or `argument`
+(`--variable`). The list is empty when the bundle declares none, and follows the last successful
+reload. Variables are the same for every session, so `X-Mock-Session` is ignored.
+
+Values are never returned, since one may be a secret. To check a value, request a mock endpoint that
+uses it.
 
 ---
 
