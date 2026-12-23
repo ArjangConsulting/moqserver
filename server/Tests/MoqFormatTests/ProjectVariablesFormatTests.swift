@@ -345,6 +345,53 @@ struct ProjectVariablesValidationTests {
         #expect(warnings.allSatisfy { $0.field?.hasSuffix(".body") == true })
     }
 
+    @Test("A declared name with spaces inside the braces warns once per place and counts as a use")
+    func spacedReference() {
+        let diagnostics = validator.validate(
+            project(
+                variables: ["host": "h"],
+                variants: [
+                    ProjectVariant(
+                        name: "ok", isDefault: true, status: 200,
+                        headers: ["Content-Type": "text/plain", "Location": "{{ host }}/a"],
+                        body: .string("{{host }} {{host }} {{ other }} {{#each items}}"))
+                ]))
+        #expect(
+            diagnostics.map(\.code) == [.variableReferenceSpacing, .variableReferenceSpacing], "\(diagnostics)")
+        #expect(diagnostics.map(\.field) == ["variants[0].headers.Location", "variants[0].body"])
+        #expect(diagnostics.allSatisfy { $0.severity == .warning && $0.endpointID == "users" })
+        #expect(diagnostics.allSatisfy { $0.message.contains("{{host}}") })
+    }
+
+    @Test("A declared name nothing refers to warns on project.yml without its value")
+    func unusedVariable() {
+        let diagnostics = validator.validate(
+            project(
+                variables: ["host": "h", "image": "only-in-an-image", "idle": "hidden-value"],
+                variants: [
+                    ProjectVariant(
+                        name: "ok", isDefault: true, status: 200, headers: ["Location": "{{host}}"]),
+                    ProjectVariant(
+                        name: "image", status: 200, headers: ["Content-Type": "image/png"], body: .string("{{image}}")),
+                ]))
+        #expect(diagnostics.map(\.code) == [.unusedVariable, .unusedVariable], "\(diagnostics)")
+        #expect(diagnostics.map(\.field) == ["variables.idle", "variables.image"])
+        #expect(diagnostics.allSatisfy { $0.severity == .warning && $0.file == "project.yml" })
+        #expect(!diagnostics.contains { $0.message.contains("hidden-value") })
+    }
+
+    @Test("A body that cannot be read raises no unused-variable warning, since it may hold the reference")
+    func unusedVariableNeedsEveryBody() {
+        let diagnostics = validator.validate(
+            project(
+                variables: ["host": "h"],
+                variants: [
+                    ProjectVariant(name: "ok", isDefault: true, status: 200, bodyFile: "fixtures/missing.json")
+                ]))
+        #expect(diagnostics.contains { $0.code == .bodyFileNotFound })
+        #expect(!diagnostics.contains { $0.code == .unusedVariable })
+    }
+
     @Test("A header value with CR, LF or NUL is an error even without a reference")
     func invalidHeaderValue() {
         for value in ["a\nb", "a\r\nX-Injected: 1", "a\u{0}b"] {

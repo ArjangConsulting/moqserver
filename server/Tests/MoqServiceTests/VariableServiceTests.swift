@@ -40,8 +40,9 @@ struct VariableServiceTests {
         let saved = try reopened(path)
         #expect(saved.manifest.variables == replaced.variables)
         #expect(saved.manifest.redact == redact)
+        // Nothing refers to them yet, which is a warning and never refuses the write.
         let problems = ProjectValidator().validate(saved).filter { $0.field?.hasPrefix("variables") == true }
-        #expect(problems.isEmpty)
+        #expect(problems.map(\.code) == [.unusedVariable, .unusedVariable])
     }
 
     @Test("set refuses an invalid name or a value with a control character and writes nothing")

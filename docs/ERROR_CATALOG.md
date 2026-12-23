@@ -105,6 +105,8 @@ Any other status a request is aborted with reports its reason phrase in snake_ca
 | `E_INVALID_VARIABLE_NAME` | A name under `variables:` in `project.yml` doesn't match `^[A-Za-z_][A-Za-z0-9_]*$`. |
 | `E_INVALID_VARIABLE_VALUE` | A value under `variables:` holds a control character (tab, CR, LF, NUL and the like). Overrides at serve time follow the same rule. |
 | `W_UNDECLARED_VARIABLE` | A response header value or a body the server renders refers to `{{name}}`, but `variables:` doesn't declare `name`, so the text is served as written. Declare the variable, or leave it if the text is meant literally. |
+| `W_VARIABLE_REFERENCE_SPACING` | A response header value or a body the server renders holds a declared name with spaces or tabs inside the braces, such as `{{ name }}`. Only `{{name}}` is a reference, so the text is served as written. Remove the spaces. |
+| `W_UNUSED_VARIABLE` | `variables:` declares a name that no rendered response header or body refers to. Remove it, or fix the spelling of the reference. Not reported while a body in the bundle can't be read. |
 | `E_INVALID_HEADER_VALUE` | A response header value holds CR, LF or NUL. |
 | `W_RULE_WITHOUT_MATCH_VALUE` | A rule compares the request's value (`equal_to`, `contains`, `gte`, ...) but has no `match` and is not `required`, so it accepts every request. Set `match`, or set `required: true` to require the value to be present. A required rule with no `match` checks presence only. |
 | `E_INVALID_ADDON_ID` | Add-on ids are lowercase alphanumeric with hyphens. |

@@ -32,6 +32,7 @@ public enum AuthoringReference {
             - GraphQL endpoints use `path: /graphql` and require `operation.type` plus `operation.name` and/or `operation.document`; multiple endpoints may share `/graphql`, disambiguated by `operation`
             - `auth.type` values: \(authTypes) — `header_name` is required for `api-key` and `header`
             - `request_rules`/`variant.request_match` matcher `match_type` values: \(matchTypes)
+            - `variables` in `project.yml` maps names (`\(ProjectVariables.namePattern)`) to string defaults. A response header value or text body refers to one as exactly `{{name}}`. An undeclared name (`W_UNDECLARED_VARIABLE`) or a declared one with spaces, `{{ name }}` (`W_VARIABLE_REFERENCE_SPACING`), is served as written; a declared name nothing refers to gets a `W_UNUSED_VARIABLE` warning
             - Variant `status` must be 100-599
             - Variant `call_count` (integer, >= 1 when present) makes that variant eligible only on the Nth call to its endpoint; call_count values must be unique per endpoint
             - Endpoint `strict_call_count: true` (requires at least one variant with `call_count` set) rejects a call with no exact `call_count` match (409 `call_count_exceeded`) instead of falling back to normal selection; default `false`

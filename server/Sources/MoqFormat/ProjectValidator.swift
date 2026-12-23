@@ -756,9 +756,10 @@ public struct ProjectValidator: ProjectValidating {
 
     // MARK: - Variable Validation
 
-    /// Declared names and values, then references to undeclared names wherever the server
-    /// renders: every response header value and every body served as text. Such a reference is
-    /// served as written, so it is a warning, not an error.
+    /// Declared names and values, then the references wherever the server renders: every response
+    /// header value and every body served as text. A reference to an undeclared name, and a
+    /// declared name written with spaces inside the braces, are served as written, so they are
+    /// warnings, not errors. So is a declared name nothing refers to.
     private func validateVariables(_ project: MoqProject) -> [ValidationDiagnostic] {
         var diagnostics: [ValidationDiagnostic] = []
         let declared = project.manifest.variables ?? [:]
@@ -781,47 +782,88 @@ public struct ProjectValidator: ProjectValidating {
         }
 
         let defaults = try? ProjectVariables.resolve(declared: declared, overrides: VariableOverrides())
+        var usage = VariableUsage()
         for endpoint in project.endpoints {
-            let fileName = "endpoints/\(endpoint.id).yml"
             for (index, variant) in endpoint.variants.enumerated() {
-                let variantField = "variants[\(index)]"
-                func warnUndeclared(in names: [String], location: String? = nil, file: String, field: String) {
-                    for name in names where declared[name] == nil {
-                        let place = location.map { " \($0)" } ?? ""
-                        diagnostics.append(
-                            .init(
-                                severity: .warning,
-                                message:
-                                    "{{\(name)}}\(place) refers to a variable that is not declared under variables: "
-                                    + "in project.yml, so it is served as written.",
-                                file: file, field: field, code: .undeclaredVariable, endpointID: endpoint.id,
-                                variantName: variant.name))
-                    }
-                }
-
-                for (header, value) in (variant.headers ?? [:]).sorted(by: { $0.key < $1.key }) {
-                    warnUndeclared(
-                        in: ResponseTemplate.references(in: value), file: fileName,
-                        field: "\(variantField).headers.\(header)")
-                }
-
-                let headers = ProjectToRuntimeConverter.responseHeaders(variant, variables: defaults)
-                let contentType = ProjectToRuntimeConverter.servedContentType(headers)
-                guard ProjectToRuntimeConverter.rendersBody(contentType: contentType) else { continue }
-                if let bodyFile = variant.bodyFile {
-                    let fixtureURL = FixturePathResolver.resolve(bodyFile: bodyFile, projectPath: project.projectPath)
-                    guard let fixtureURL, let data = try? Data(contentsOf: fixtureURL) else { continue }
-                    warnUndeclared(
-                        in: ResponseTemplate.references(in: data), location: "in \(bodyFile)", file: fileName,
-                        field: "\(variantField).body_file")
-                } else if let body = variant.body,
-                    let resolved = try? InlineBody.resolve(body, encoding: variant.bodyEncoding)
-                {
-                    warnUndeclared(
-                        in: ResponseTemplate.references(in: resolved.data), file: fileName,
-                        field: "\(variantField).body")
-                }
+                diagnostics += validateReferences(
+                    in: variant, field: "variants[\(index)]", endpointID: endpoint.id, project: project,
+                    defaults: defaults, usage: &usage)
             }
+        }
+        // A body that could not be read has its own error and may hold the missing reference.
+        guard !usage.hasUnreadableBody else { return diagnostics }
+        for name in declared.keys.sorted() where ProjectVariables.isValidName(name) && !usage.names.contains(name) {
+            diagnostics.append(
+                .init(
+                    severity: .warning,
+                    message: "Variable \"\(name)\" is declared, but no response header or text body refers to "
+                        + "{{\(name)}}.",
+                    file: "project.yml", field: "variables.\(name)", code: .unusedVariable))
+        }
+        return diagnostics
+    }
+
+    /// What the responses of a project refer to.
+    private struct VariableUsage {
+        /// Every name referred to, including a declared one written with spaces: that mistake has
+        /// its own warning.
+        var names: Set<String> = []
+        var hasUnreadableBody = false
+    }
+
+    /// The reference warnings of one variant, adding what it refers to to `usage`.
+    private func validateReferences(
+        in variant: ProjectVariant, field variantField: String, endpointID: String, project: MoqProject,
+        defaults: ResolvedVariables?, usage: inout VariableUsage
+    ) -> [ValidationDiagnostic] {
+        let declared = project.manifest.variables ?? [:]
+        var diagnostics: [ValidationDiagnostic] = []
+
+        func check(_ data: Data, location: String? = nil, field: String) {
+            let place = location.map { " \($0)" } ?? ""
+            func warn(_ code: DiagnosticCode, _ message: String) {
+                diagnostics.append(
+                    .init(
+                        severity: .warning, message: message, file: "endpoints/\(endpointID).yml", field: field,
+                        code: code, endpointID: endpointID, variantName: variant.name))
+            }
+            let references = ResponseTemplate.references(in: data)
+            usage.names.formUnion(references)
+            for name in references where declared[name] == nil {
+                warn(
+                    .undeclaredVariable,
+                    "{{\(name)}}\(place) refers to a variable that is not declared under variables: "
+                        + "in project.yml, so it is served as written.")
+            }
+            for name in ResponseTemplate.spacedReferences(in: data) where declared[name] != nil {
+                usage.names.insert(name)
+                warn(
+                    .variableReferenceSpacing,
+                    "{{ \(name) }}\(place) has spaces inside the braces, so it is served as written. "
+                        + "Write {{\(name)}} to refer to the variable.")
+            }
+        }
+
+        for (header, value) in (variant.headers ?? [:]).sorted(by: { $0.key < $1.key }) {
+            check(Data(value.utf8), field: "\(variantField).headers.\(header)")
+        }
+
+        let headers = ProjectToRuntimeConverter.responseHeaders(variant, variables: defaults)
+        let contentType = ProjectToRuntimeConverter.servedContentType(headers)
+        guard ProjectToRuntimeConverter.rendersBody(contentType: contentType) else { return diagnostics }
+        if let bodyFile = variant.bodyFile {
+            let fixtureURL = FixturePathResolver.resolve(bodyFile: bodyFile, projectPath: project.projectPath)
+            guard let fixtureURL, let data = try? Data(contentsOf: fixtureURL) else {
+                usage.hasUnreadableBody = true
+                return diagnostics
+            }
+            check(data, location: "in \(bodyFile)", field: "\(variantField).body_file")
+        } else if let body = variant.body {
+            guard let resolved = try? InlineBody.resolve(body, encoding: variant.bodyEncoding) else {
+                usage.hasUnreadableBody = true
+                return diagnostics
+            }
+            check(resolved.data, field: "\(variantField).body")
         }
         return diagnostics
     }

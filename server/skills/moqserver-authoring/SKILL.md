@@ -51,8 +51,9 @@ what is enforced. Read them when unsure of a field's shape instead of guessing.
 5. If a value differs per environment (a base URL, a region), declare a project variable:
    `moq-author variable set --project api.moqproj --name baseURL --value http://api.example.test`,
    then write exactly `{{baseURL}}` in a body or header value. Names are letters, digits and
-   underscores, and `{{ baseURL }}` with spaces is literal text. `variable list` shows the defaults,
+   underscores, and `{{ baseURL }}` with spaces is literal text (`W_VARIABLE_REFERENCE_SPACING`). `variable list` shows the defaults,
    `variable remove` drops one, and a reference left behind is a `W_UNDECLARED_VARIABLE` warning.
+   A declared variable nothing refers to is a `W_UNUSED_VARIABLE` warning.
 6. `moq-author project validate --project api.moqproj --strict`. It prints every diagnostic as
    JSON and exits 2 on errors; `--strict` also fails on warnings. Run it after every batch of
    edits, since authoring deliberately allows an incomplete bundle while you assemble it.

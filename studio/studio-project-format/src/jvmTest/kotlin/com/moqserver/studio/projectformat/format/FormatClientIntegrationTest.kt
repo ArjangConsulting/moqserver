@@ -85,6 +85,38 @@ class FormatClientIntegrationTest {
     }
 
     @Test
+    fun `stateless validate reports variable warnings with their location`() = withClient { client ->
+        val project = MoqProject(
+            manifest = manifest().copy(variables = mapOf("host" to "h", "idle" to "i")),
+            endpoints = listOf(
+                EndpointDocument(
+                    id = "get-a",
+                    method = "GET",
+                    path = "/a",
+                    variants = listOf(
+                        ProjectVariant(
+                            name = "default",
+                            isDefault = true,
+                            status = 200,
+                            headers = mapOf("Location" to "{{ host }}/a"),
+                        ),
+                    ),
+                ),
+            ),
+            projectPath = "/tmp/variable-warnings",
+        )
+        val result = client.validateProject(project)
+        assertEquals(0, result.errorCount, "diagnostics: ${result.diagnostics}")
+        assertEquals(
+            listOf(
+                "W_VARIABLE_REFERENCE_SPACING" to "variants[0].headers.Location",
+                "W_UNUSED_VARIABLE" to "variables.idle",
+            ),
+            result.diagnostics.map { it.code to it.field },
+        )
+    }
+
+    @Test
     fun `full session lifecycle round trips through the real process`() = withClient { client ->
         val path = tempPath("lifecycle")
         try {

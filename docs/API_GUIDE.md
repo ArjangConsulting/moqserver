@@ -88,6 +88,10 @@ variables:
       self: "{{baseURL}}/api/v1/users/42"
 ```
 
+Validation warns about a reference to an undeclared name (`W_UNDECLARED_VARIABLE`), a declared name
+written with spaces such as `{{ baseURL }}` (`W_VARIABLE_REFERENCE_SPACING`), both of which are served
+as written, and a declared variable nothing refers to (`W_UNUSED_VARIABLE`).
+
 Each run can override a default without editing the bundle, with `--variable name=value` (repeat it
 for several) or an environment variable `MOQ_VAR_<name>`. An argument wins over the environment,
 which wins over the default. Startup fails when an override names a variable the bundle does not

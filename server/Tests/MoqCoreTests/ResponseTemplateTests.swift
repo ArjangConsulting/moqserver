@@ -47,6 +47,16 @@ struct ResponseTemplateTests {
         #expect(try render("trailing {{", declared) == "trailing {{")
     }
 
+    @Test("A name with spaces or tabs inside the braces is reported apart from the references")
+    func spacedReferences() {
+        let text = "{{ a }} {{b }} {{ c}} {{\td\t}} {{ a }} {{e}} {{{ f }}}"
+        #expect(ResponseTemplate.spacedReferences(in: text) == ["a", "b", "c", "d", "f"])
+        #expect(ResponseTemplate.references(in: text) == ["e"])
+        for other in ["{{ }}", "{{ #if a }}", "{{ a b }}", "{{ 9a }}", "{{ a }", "{{ a", "{{\na\n}}", "{{ "] {
+            #expect(ResponseTemplate.spacedReferences(in: other).isEmpty, "\(other)")
+        }
+    }
+
     @Test("Names are case-sensitive")
     func caseSensitive() throws {
         #expect(try render("{{Name}} {{name}}", ["name": "x"]) == "{{Name}} x")

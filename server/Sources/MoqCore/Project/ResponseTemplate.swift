@@ -34,6 +34,33 @@ public enum ResponseTemplate {
         references(in: Data(text.utf8))
     }
 
+    /// The names written with spaces or tabs inside the braces, as in `{{ name }}`, each once, in
+    /// order of first appearance. That is literal text, not a reference, so this only serves to
+    /// point out a likely mistake.
+    public static func spacedReferences(in data: Data) -> [String] {
+        guard data.range(of: Data([openBrace, openBrace])) != nil else { return [] }
+        return data.withUnsafeBytes { bytes in
+            var seen: Set<String> = []
+            var names: [String] = []
+            var index = 0
+            while index + 1 < bytes.count {
+                guard bytes[index] == openBrace, bytes[index + 1] == openBrace,
+                    let found = spacedName(in: bytes, from: index + 2)
+                else {
+                    index += 1
+                    continue
+                }
+                if seen.insert(found.name).inserted { names.append(found.name) }
+                index = found.end
+            }
+            return names
+        }
+    }
+
+    public static func spacedReferences(in text: String) -> [String] {
+        spacedReferences(in: Data(text.utf8))
+    }
+
     /// `data` with every reference to a name in `variables` replaced by its value. A reference
     /// to any other name stays as written. Returns `data` itself when nothing is replaced.
     public static func render(_ data: Data, with variables: ResolvedVariables, escaping: Escaping) -> Data {
@@ -99,6 +126,26 @@ public enum ResponseTemplate {
             return nil
         }
         return cursor + 2
+    }
+
+    /// The name between the braces that open just before `start`, and the offset past the closing
+    /// ones, when it has a space or tab on at least one side. Nil otherwise.
+    private static func spacedName(in bytes: UnsafeRawBufferPointer, from start: Int) -> (name: String, end: Int)? {
+        func skipBlanks(_ offset: Int) -> Int {
+            var cursor = offset
+            while cursor < bytes.count, bytes[cursor] == 0x20 || bytes[cursor] == 0x09 { cursor += 1 }
+            return cursor
+        }
+        let nameStart = skipBlanks(start)
+        guard nameStart < bytes.count, ProjectVariables.isNameStart(bytes[nameStart]) else { return nil }
+        var nameEnd = nameStart + 1
+        while nameEnd < bytes.count, ProjectVariables.isNameContinuation(bytes[nameEnd]) { nameEnd += 1 }
+        let close = skipBlanks(nameEnd)
+        guard close + 1 < bytes.count, bytes[close] == closeBrace, bytes[close + 1] == closeBrace,
+            nameStart > start || close > nameEnd
+        else { return nil }
+        let name = String(decoding: UnsafeRawBufferPointer(rebasing: bytes[nameStart..<nameEnd]), as: UTF8.self)
+        return (name, close + 2)
     }
 
     // MARK: - Escaping

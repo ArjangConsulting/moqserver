@@ -195,8 +195,9 @@ reference is exactly `{{name}}` (`ResponseTemplate`); there is no escape syntax 
 and at every reload, so `MockHandler` serves the rendered `Data` and nothing in the request
 influences it (the old request-derived `{{baseURL}}` is gone). A body is rendered unless its
 `Content-Type` names a non-text type; under a JSON type values are inserted JSON-string-escaped. An
-undeclared reference is the warning `W_UNDECLARED_VARIABLE` and is served as written; an invalid name
-or a control character in a value is an error.
+undeclared reference is the warning `W_UNDECLARED_VARIABLE` and is served as written, as is a declared
+name with spaces inside the braces (`W_VARIABLE_REFERENCE_SPACING`); a declared name nothing refers to
+is `W_UNUSED_VARIABLE`; an invalid name or a control character in a value is an error.
 
 `ServeCommand` and `ValidateCommand` build `VariableOverrides` once from `--variable name=value` and
 the `MOQ_VAR_` environment (the argument wins) and pass them to `prepare(...)` for startup and for
