@@ -97,7 +97,8 @@ for several) or an environment variable `MOQ_VAR_<name>`. An argument wins over 
 which wins over the default. Startup fails when an override names a variable the bundle does not
 declare (exit code 1), or when an argument has no `=`, appears twice, or has an invalid name or a
 control character in its value (exit code 64). The server prints the overridden names and
-where each came from, never the values. Overrides are never written to the bundle, and a reload
+where each came from, never the values; an override with an empty value, which is allowed, is marked
+`empty`, since `MOQ_VAR_name=$UNSET` produces one by accident. Overrides are never written to the bundle, and a reload
 (`POST /_admin/reload` or `--watch`) keeps them while picking up changed defaults; a reload of a
 bundle that no longer declares an overridden variable fails and the previous version keeps serving.
 
@@ -115,8 +116,8 @@ The same override from the environment:
 MOQ_VAR_baseURL=http://10.0.2.2:8080 moqserver serve --project my-api.moqproj --hostname 0.0.0.0
 ```
 
-`moqserver validate` takes the same `--variable` option and environment, and also reports an override
-the bundle cannot take.
+`moqserver validate` takes the same `--variable` option and environment, prints the same override lines,
+and also reports an override the bundle cannot take.
 
 ## 2. Project Format (`.moqproj`)
 
@@ -207,10 +208,13 @@ cd server
 swift run moqserver validate --project ../path/to/my-api.moqproj
 ```
 
-Exits `0` when there are no errors; warnings are printed but do not fail. Exits `1` and prints
-diagnostics if there are errors, and `64` for a malformed `--variable` or `MOQ_VAR_` entry. It also resolves [variables](#project-variables) and converts the
+Exits `0` when there are no errors; warnings are printed but do not fail unless you pass `--strict`.
+Exits `1` and prints diagnostics if there are errors, or warnings with `--strict`, and `64` for a malformed `--variable` or `MOQ_VAR_` entry. It also resolves [variables](#project-variables) and converts the
 bundle as `serve` would, with the same `--variable name=value` and `MOQ_VAR_<name>` overrides, so an
 override for an undeclared variable is an error here too.
+
+Warnings depend only on the bundle, so `validate --strict` in CI before `serve` catches them all;
+`serve` itself starts with warnings and prints them.
 
 ## 4. What Endpoints Are Served
 

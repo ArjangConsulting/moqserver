@@ -1270,7 +1270,7 @@ Example:
 
 ### Behaviour on error
 
-- `moqserver validate` exits with code `1` if any `E` error is found, `0` otherwise.
+- `moqserver validate` exits with code `1` if any `E` error is found, or any `W` warning with `--strict`, `0` otherwise.
 - `moqserver serve` runs validation at startup; if any `E` error is found, the server exits with code `1` before binding the port.
 - Studio prevents export if any `E` error is present and highlights the affected fields inline.
 - `W` codes are informational and never block startup or export.

@@ -311,10 +311,13 @@ public struct ServeCommand: AsyncParsableCommand {
         return PreparedProject(project: project, diagnostics: diagnostics, variables: variables, snapshot: snapshot)
     }
 
-    /// `name (source)` for every overridden variable, sorted by name. Never the value.
+    /// `name (source)` for every overridden variable, sorted by name, or `name (source, empty)` when
+    /// the override is empty: allowed, but also what an unset shell variable expands to. Never the value.
     static func describeOverrides(_ variables: ResolvedVariables) -> [String] {
         variables.overriddenNames.compactMap { name in
-            variables.source(of: name).map { "\(name) (\($0))" }
+            variables.source(of: name).map { source in
+                "\(name) (\(source)\(variables.value(of: name)?.isEmpty == true ? ", empty" : ""))"
+            }
         }
     }
 

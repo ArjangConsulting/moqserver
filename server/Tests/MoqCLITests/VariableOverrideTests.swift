@@ -216,6 +216,38 @@ struct VariableOverrideTests {
         #expect(unknown?.contains("\"port\"") == true)
     }
 
+    @Test("validate and serve list overrides by name and source, marking an empty one")
+    func overrideLines() throws {
+        let root = try makeBundle(variables: ["baseURL": defaultHost, "greeting": "hello"])
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let overrides = try VariableOverrides(
+            arguments: ["greeting=shown-nowhere"], environment: ["MOQ_VAR_baseURL": ""])
+        let expected = ["baseURL (environment variable MOQ_VAR_baseURL, empty)", "greeting (argument)"]
+
+        let project = try ProjectLoader().load(from: root)
+        #expect(ValidateCommand.overrideLines(project, overrides: overrides) == expected)
+        let prepared = try ServeCommand.prepare(path: root, overrides: overrides)
+        #expect(ServeCommand.describeOverrides(prepared.variables) == expected)
+
+        let unknown = try VariableOverrides(arguments: ["port=9090"])
+        #expect(ValidateCommand.overrideLines(project, overrides: unknown).isEmpty)
+    }
+
+    @Test("validate --strict fails on warnings, which pass without it, and not on an empty override")
+    func validateStrict() throws {
+        let clean = try makeBundle(variables: ["baseURL": defaultHost, "greeting": "hello"])
+        defer { try? FileManager.default.removeItem(atPath: clean) }
+        var cleanStrict = try ValidateCommand.parse(["--project", clean, "--strict", "--variable", "greeting="])
+        #expect(throws: Never.self) { try cleanStrict.run() }
+
+        let undeclared = try makeBundle(variables: ["baseURL": defaultHost])
+        defer { try? FileManager.default.removeItem(atPath: undeclared) }
+        var relaxed = try ValidateCommand.parse(["--project", undeclared])
+        #expect(throws: Never.self) { try relaxed.run() }
+        var strict = try ValidateCommand.parse(["--project", undeclared, "--strict"])
+        #expect(throws: ExitCode.failure) { try strict.run() }
+    }
+
     private func startedServer(
         root: String, overrides: VariableOverrides
     ) async throws -> (InMemoryMockStore, MockReloader) {

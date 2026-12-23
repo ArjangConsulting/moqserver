@@ -40,8 +40,8 @@ that reaches the host at another address needs the override (`10.0.2.2` for an A
 `-e MOQ_VAR_baseURL=...` with `docker run`). An override for an undeclared name stops startup, and
 `validate` takes the same option. Overrides are not saved to the bundle.
 
-For CI, `moqserver validate --project path/to/api.moqproj` runs the same structural + semantic
-validation `serve` runs at startup, without binding a port — use it as a fast pre-flight check in
+For CI, `moqserver validate --project path/to/api.moqproj` (add `--strict` to fail on warnings)
+runs the same structural + semantic validation `serve` runs at startup, without binding a port — use it as a fast pre-flight check in
 a pipeline, separate from actually serving traffic.
 
 ## Driving scenarios from a test

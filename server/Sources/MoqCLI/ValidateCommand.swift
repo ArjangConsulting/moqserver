@@ -24,6 +24,9 @@ public struct ValidateCommand: ParsableCommand {
     )
     var variables: [String] = []
 
+    @ArgumentParser.Flag(name: .long, help: "Also exit 1 when the project has warnings")
+    var strict = false
+
     public init() {}
 
     public mutating func run() throws {
@@ -50,6 +53,10 @@ public struct ValidateCommand: ParsableCommand {
             print(diagnostic)
         }
 
+        for override in Self.overrideLines(moqProject, overrides: overrides) {
+            print("Variable \(override)")
+        }
+
         let conversionProblem = errors.isEmpty ? Self.conversionProblem(moqProject, overrides: overrides) : nil
         if let conversionProblem {
             print("[error] \(conversionProblem)")
@@ -65,7 +72,11 @@ public struct ValidateCommand: ParsableCommand {
             print("\n\(errorCount) error(s), \(warnings.count) warning(s)")
         }
 
-        if errorCount > 0 {
+        let failsOnWarnings = strict && !warnings.isEmpty
+        if failsOnWarnings {
+            print("\(warnings.count) warning(s) treated as errors (--strict)")
+        }
+        if errorCount > 0 || failsOnWarnings {
             throw ExitCode.failure
         }
     }
@@ -74,6 +85,15 @@ public struct ValidateCommand: ParsableCommand {
     /// `environment`, which `run()` reads from the process once.
     func variableOverrides(environment: [String: String]) throws -> VariableOverrides {
         try VariableOverrides(arguments: variables, environment: environment)
+    }
+
+    /// The overrides in effect, as `serve` prints them. None when an override cannot be used, which
+    /// `conversionProblem` reports.
+    static func overrideLines(_ project: MoqProject, overrides: VariableOverrides) -> [String] {
+        guard
+            let variables = try? ProjectVariables.resolve(declared: project.manifest.variables, overrides: overrides)
+        else { return [] }
+        return ServeCommand.describeOverrides(variables)
     }
 
     /// Resolves the variables and converts the project as serve would, without serving it, so an
