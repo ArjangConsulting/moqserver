@@ -86,7 +86,7 @@ extension AdminHandler {
         do {
             decoded = try JSONDecoder().decode(RequestQuery.self, from: data)
         } catch {
-            throw Abort(.badRequest, reason: "Invalid request query: \(error)")
+            throw Abort(.badRequest, reason: RequestQuery.decodingProblem(error, in: parsed.value))
         }
         return decoded.withExactBodyOperands(from: parsed.value)
     }
