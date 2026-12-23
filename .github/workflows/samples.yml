@@ -31,8 +31,8 @@ jobs:
 
   ios:
     # The sample is a standalone app in Swift 6 language mode and depends on none of the Swift
-    # packages here, so the image's default Xcode builds it. The xcode-27 runner label, which has
-    # Swift 6.4.4, is not offered to this repository.
+    # packages here, so the image's default Xcode builds it and it does not need the xcode-27 runner
+    # label, on which a probe job in this repository succeeded on 2026-12-23.
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
