@@ -269,6 +269,68 @@ struct ProjectLoaderTests {
         }
     }
 
+    @Test(
+        "A manifest that does not decode is reported by the field at fault",
+        arguments: [
+            ("version: \"1\"\nname: Temp\n", "required key \"defaults\" is missing."),
+            ("version: \"1\"\nname: Temp\ndefaults:\n", "\"defaults\" must be a mapping."),
+            (
+                "version: \"1\"\nname: Temp\ndefaults: {delay_ms: 0, network: {}}\n",
+                "required key \"defaults.auth\" is missing."
+            ),
+            (
+                "version: \"1\"\nname: Temp\ndefaults: {delay_ms: soon}\n",
+                "\"defaults.delay_ms\" must be a whole number."
+            ),
+            ("- a\n- b\n", "the document must be a mapping."),
+        ])
+    func describesManifestDecodingErrors(manifest: String, expected: String) throws {
+        let projectPath = try makeTempProject(manifestYAML: manifest)
+        defer { try? FileManager.default.removeItem(atPath: projectPath) }
+
+        let error = #expect(throws: ProjectLoadError.self) { try ProjectLoader().load(from: projectPath) }
+        #expect(error?.description == "Invalid project.yml at \(projectPath)/project.yml: \(expected)")
+    }
+
+    @Test("A digit-only mapping key is named as a key, not as a list position")
+    func describesDigitKey() throws {
+        let projectPath = try makeTempProject(
+            manifestYAML: validManifestYAML + "\nscenarios:\n  \"1\":\n    description: no variants\n")
+        defer { try? FileManager.default.removeItem(atPath: projectPath) }
+
+        let error = #expect(throws: ProjectLoadError.self) { try ProjectLoader().load(from: projectPath) }
+        #expect(error?.description.hasSuffix(": required key \"scenarios.1.variants\" is missing.") == true)
+    }
+
+    @Test(
+        "An endpoint file that does not decode is reported by the field at fault",
+        arguments: [
+            ("[{name: ok}]", "required key \"variants[0].status\" is missing."),
+            ("[{name: ok, status: fine}]", "\"variants[0].status\" must be a whole number."),
+            ("later", "\"variants\" must be a list."),
+        ])
+    func describesEndpointDecodingErrors(variants: String, expected: String) throws {
+        let projectPath = try makeTempProject(
+            manifestYAML: validManifestYAML,
+            endpointFiles: ["a.yml": "id: a\nmethod: GET\npath: /a\nvariants: \(variants)\n"])
+        defer { try? FileManager.default.removeItem(atPath: projectPath) }
+
+        let error = #expect(throws: ProjectLoadError.self) { try ProjectLoader().load(from: projectPath) }
+        #expect(error?.description == "Invalid endpoint file \(projectPath)/endpoints/a.yml: \(expected)")
+    }
+
+    @Test("Malformed YAML keeps the parser's own explanation")
+    func describesMalformedYAML() throws {
+        let projectPath = try makeTempProject(manifestYAML: "defaults: [")
+        defer { try? FileManager.default.removeItem(atPath: projectPath) }
+
+        let error = #expect(throws: ProjectLoadError.self) { try ProjectLoader().load(from: projectPath) }
+        let message = try #require(error?.description)
+        #expect(message.contains("not valid YAML"))
+        #expect(message.contains("parser"))
+        #expect(!message.contains("DecodingError"))
+    }
+
     @Test("Loads yml and yaml endpoint files in sorted filename order")
     func loadsMixedExtensionsInSortedOrder() throws {
         let projectPath = try makeTempProject(

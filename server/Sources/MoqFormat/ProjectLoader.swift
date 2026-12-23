@@ -58,8 +58,9 @@ public struct ProjectLoader: ProjectLoading {
                 let endpoint = try YAMLDecoder().decode(EndpointDocument.self, from: yaml)
                 endpoints.append(endpoint)
             } catch {
-                logger.error("Failed to parse endpoint file \(filePath): \(error)")
-                throw ProjectLoadError.invalidEndpointFile(filePath, error)
+                let failure = ProjectLoadError.invalidEndpointFile(filePath, error)
+                logger.error("\(failure)")
+                throw failure
             }
         }
 
@@ -87,11 +88,11 @@ public enum ProjectLoadError: Error, CustomStringConvertible {
         case .missingManifest(let path):
             return "Missing project.yml at: \(path)"
         case .invalidManifest(let path, let error):
-            return "Invalid project.yml at \(path): \(error)"
+            return "Invalid project.yml at \(path): \(DocumentDecodingProblem.describe(error))"
         case .missingEndpointsDirectory(let path):
             return "Missing endpoints/ directory at: \(path)"
         case .invalidEndpointFile(let path, let error):
-            return "Invalid endpoint file \(path): \(error)"
+            return "Invalid endpoint file \(path): \(DocumentDecodingProblem.describe(error))"
         }
     }
 }
