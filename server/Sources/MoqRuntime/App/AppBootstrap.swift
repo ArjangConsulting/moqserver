@@ -122,8 +122,11 @@ public func buildMockServer(
     }
 
     let adminHandler = AdminHandler(
-        store: store, config: config, reloader: reloader, captureRequestHeaders: captureRequestHeaders,
-        captureRequestQuery: captureRequestQuery, captureRequestBodies: requestBodyCaptureLimit > 0,
+        store: store, config: config, reloader: reloader,
+        settings: ServerSettings(
+            requireSession: requireSession, captureRequestHeaders: captureRequestHeaders,
+            captureRequestQuery: captureRequestQuery, captureRequestBodies: requestBodyCaptureLimit,
+            maxBodySize: maxRequestBodySize),
         credentialNames: runtimeCredentialNames)
     let adminRouter = AdminRouter(handler: adminHandler)
     adminRouter.registerRoutes(on: app)

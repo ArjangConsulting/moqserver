@@ -67,6 +67,18 @@ data class RuntimeServerInfo(
 	val version: String? = null,
 	val commit: String? = null,
 	val capabilities: List<String> = emptyList(),
+	/** `null` for a server without the `server-settings` capability. */
+	val settings: RuntimeServerSettings? = null,
+)
+
+/** What `GET /_admin/settings` reported: how the server was started. */
+data class RuntimeServerSettings(
+	val requireSession: Boolean,
+	val captureRequestHeaders: Boolean,
+	val captureRequestQuery: Boolean,
+	/** Bytes of each request body kept in history; zero when bodies are not captured. */
+	val captureRequestBodies: Long,
+	val maxBodySize: Long,
 )
 
 data class RuntimeScenarioDefinition(val name: String, val overridesJson: String)

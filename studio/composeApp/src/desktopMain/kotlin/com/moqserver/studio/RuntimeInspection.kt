@@ -8,6 +8,7 @@ import com.moqserver.studio.domain.RuntimeRejection
 import com.moqserver.studio.domain.RuntimeRequest
 import com.moqserver.studio.domain.RuntimeScenarioDefinition
 import com.moqserver.studio.domain.RuntimeServerInfo
+import com.moqserver.studio.domain.RuntimeServerSettings
 import com.moqserver.studio.domain.StudioRootViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
@@ -25,6 +27,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import java.net.URI
 import java.net.http.HttpClient
@@ -120,7 +123,12 @@ private class RuntimeConnection(private var state: RuntimeInspectionState) : Aut
 	}
 
 	private fun fetchServerInfo(): RuntimeServerInfo = try {
-		decodeServerInfo(Json.parseToJsonElement(request("GET", "version")).jsonObject)
+		val info = decodeServerInfo(Json.parseToJsonElement(request("GET", "version")).jsonObject)
+		if (SETTINGS_CAPABILITY in info.capabilities) {
+			info.copy(settings = decodeServerSettings(Json.parseToJsonElement(request("GET", "settings")).jsonObject))
+		} else {
+			info
+		}
 	} catch (error: RuntimeStatusException) {
 		if (error.status != NOT_FOUND) throw error
 		RuntimeServerInfo(available = false)
@@ -144,6 +152,7 @@ private class RuntimeConnection(private var state: RuntimeInspectionState) : Aut
 }
 
 private const val NOT_FOUND = 404
+private const val SETTINGS_CAPABILITY = "server-settings"
 
 private class RuntimeStatusException(val status: Int, body: String) :
 	IllegalStateException("Server returned $status: ${body.take(1000)}")
@@ -153,6 +162,14 @@ internal fun decodeServerInfo(value: JsonObject): RuntimeServerInfo = RuntimeSer
 	version = value["version"]?.stringOrNull(),
 	commit = value["commit"]?.stringOrNull(),
 	capabilities = value["capabilities"]?.jsonArray?.mapNotNull { it.stringOrNull() }.orEmpty(),
+)
+
+internal fun decodeServerSettings(value: JsonObject): RuntimeServerSettings = RuntimeServerSettings(
+	requireSession = value.getValue("requireSession").jsonPrimitive.boolean,
+	captureRequestHeaders = value.getValue("captureRequestHeaders").jsonPrimitive.boolean,
+	captureRequestQuery = value.getValue("captureRequestQuery").jsonPrimitive.boolean,
+	captureRequestBodies = value.getValue("captureRequestBodies").jsonPrimitive.long,
+	maxBodySize = value.getValue("maxBodySize").jsonPrimitive.long,
 )
 
 internal fun decodeRuntimeRequest(value: JsonObject): RuntimeRequest = RuntimeRequest(

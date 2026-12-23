@@ -44,6 +44,9 @@ For CI, `moqserver validate --project path/to/api.moqproj` (add `--strict` to fa
 runs the same structural + semantic validation `serve` runs at startup, without binding a port — use
 it as a fast pre-flight check in a pipeline, separate from actually serving traffic.
 
+`GET /_admin/settings` reports how a running server was started (`--require-session`, the
+`--capture-request-*` options, `--max-body-size`), so check it instead of sending a probe request.
+
 ## Driving scenarios from a test
 
 Use the admin API (`docs/ADMIN_API.md`), **not** the `X-Mock-Variant` header, to select a variant

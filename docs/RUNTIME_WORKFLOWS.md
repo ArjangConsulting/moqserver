@@ -2,7 +2,7 @@
 
 Open Studio's **Tools → Runtime Inspector** and enter the running server's URL. For a protected
 admin API, enter its bearer token. Refresh shows the server's release and capabilities
-(`GET /_admin/version`), lists scenarios, and lists the most recent requests. Each request shows
+(`GET /_admin/version`) and how it was started (`GET /_admin/settings`), lists scenarios, and lists the most recent requests. Each request shows
 the returned status, selected variant, selection reason and call number. A request the server
 refused shows its rejection (kind, code and message), and one no endpoint serves is marked
 unmatched. With `serve --capture-request-headers`, each row also lists the captured headers (only

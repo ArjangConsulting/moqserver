@@ -19,9 +19,7 @@ extension AdminHandler {
             throw Abort(.notFound, reason: "Unknown mock session. Create one with POST /_admin/sessions.")
         }
         return AdminHandler(
-            store: session, config: config, captureRequestHeaders: captureRequestHeaders,
-            captureRequestQuery: captureRequestQuery, captureRequestBodies: captureRequestBodies,
-            credentialNames: credentialNames)
+            store: session, config: config, settings: settings, credentialNames: credentialNames)
     }
 
     /// POST /_admin/requests/query — evaluates a ``RequestQuery`` over the caller's history.
@@ -32,8 +30,9 @@ extension AdminHandler {
         let query: RequestQuery
         do {
             try decoded.validate(
-                headerCaptureEnabled: captureRequestHeaders, queryCaptureEnabled: captureRequestQuery,
-                bodyCaptureEnabled: captureRequestBodies, credentialNames: credentialNames.current)
+                headerCaptureEnabled: settings.captureRequestHeaders,
+                queryCaptureEnabled: settings.captureRequestQuery,
+                bodyCaptureEnabled: settings.captureRequestBodies > 0, credentialNames: credentialNames.current)
             query = try decoded.resolvingFilters(routeKeys: routeKeys)
         } catch let error as RequestQueryError {
             let captureDisabled = [.headerCaptureDisabled, .queryCaptureDisabled, .bodyCaptureDisabled].contains(error)
@@ -103,6 +102,10 @@ extension AdminRouter {
         admin.get("version") { req async throws -> ServerInfo in
             try handler.requireAdminAuth(req: req)
             return .current
+        }
+        admin.get("settings") { req async throws -> ServerSettings in
+            try handler.requireAdminAuth(req: req)
+            return handler.settings
         }
         admin.get("requests") { req async throws -> [RequestTrace] in
             try await handler.runtime(req: req).recentRequests()

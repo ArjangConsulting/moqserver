@@ -61,4 +61,6 @@ public enum ServerCapability: String, CaseIterable, Sendable {
     case requestQueryIncreasing = "request-query-increasing"
     /// `POST /_admin/reload` returns `diagnostics`: what validation warns about in the reloaded bundle.
     case reloadDiagnostics = "reload-diagnostics"
+    /// `GET /_admin/settings` reports the launch options a client can depend on.
+    case serverSettings = "server-settings"
 }

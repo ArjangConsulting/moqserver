@@ -326,7 +326,7 @@ before relying on them instead of probing each feature.
     "request-headers", "request-rejections", "request-query", "limited-overrides", "request-query-parameters",
     "credential-name-lists", "request-bodies", "request-body-predicates", "request-body-redaction",
     "request-query-strict-fields", "request-query-distinct", "request-query-increasing",
-    "reload-diagnostics"
+    "reload-diagnostics", "server-settings"
   ]
 }
 ```
@@ -353,9 +353,41 @@ source builds pinned to a commit, too. A server without this route predates all 
 | `request-query-distinct` | Request queries accept `distinct`: keys on which the matched rows must all differ, reported in `failedComparisons` ([comparing matched requests](#comparing-matched-requests)) |
 | `request-query-increasing` | Request queries accept `increasing`: keys whose value must increase from each matched row to the next |
 | `reload-diagnostics` | `POST /_admin/reload` returns `diagnostics`: the validation warnings of the reloaded bundle |
+| `server-settings` | `GET /_admin/settings` reports the launch options a client can depend on ([settings](#get-_adminsettings)) |
 
 Capability names are permanent. New behaviours add a name; a name disappears only with the
 behaviour it describes.
+
+---
+
+### GET `/_admin/settings`
+
+Reports how this server was started, so a suite can check that sessions are required or that headers
+are captured before relying on it. Capabilities say what a server can do; settings say what is
+switched on. Capability: `server-settings`.
+
+```json
+{
+  "requireSession": true,
+  "captureRequestHeaders": true,
+  "captureRequestQuery": false,
+  "captureRequestBodies": 65536,
+  "maxBodySize": 10485760
+}
+```
+
+| Field | Launch option |
+|---|---|
+| `requireSession` | `--require-session` |
+| `captureRequestHeaders` | `--capture-request-headers` |
+| `captureRequestQuery` | `--capture-request-query` |
+| `captureRequestBodies` | `--capture-request-bodies`, in bytes; `0` when off |
+| `maxBodySize` | `--max-body-size`, in bytes |
+
+The values are fixed for the life of the process and the same for every session, so `X-Mock-Session`
+is ignored. The response never includes credentials, config file contents, redacted names, addresses
+or file paths. Like every admin route, it needs admin credentials when the config file sets them, and
+is open to any caller when it doesn't.
 
 ---
 

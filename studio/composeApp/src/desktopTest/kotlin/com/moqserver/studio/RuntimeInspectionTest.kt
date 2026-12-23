@@ -95,6 +95,26 @@ class RuntimeInspectionTest {
 	}
 
 	@Test
+	fun `server summary adds the launch settings a server reports`() {
+		val settings = decodeServerSettings(
+			Json.parseToJsonElement(
+				"""{"requireSession":true,"captureRequestHeaders":true,"captureRequestQuery":false,"captureRequestBodies":1024,
+				"maxBodySize":2048,"future":1}""",
+			).jsonObject,
+		)
+		val info = RuntimeServerInfo(available = true, version = "1.2.3", settings = settings)
+		assertEquals(
+			"""
+			Server 1.2.3 · capabilities: none
+			Settings: session required · captures: headers, bodies up to 1024 bytes · request body limit: 2048 bytes
+			""".trimIndent(),
+			serverSummary(info),
+		)
+		val off = settings.copy(requireSession = false, captureRequestHeaders = false, captureRequestBodies = 0)
+		assertTrue(serverSummary(info.copy(settings = off)).contains("Settings: session optional · captures: none"))
+	}
+
+	@Test
 	fun `header names split on commas and whitespace without duplicates`() {
 		assertEquals(listOf("X-App-Device", "X-Trace"), parseHeaderNames(" X-App-Device, x-app-device X-Trace,, "))
 	}

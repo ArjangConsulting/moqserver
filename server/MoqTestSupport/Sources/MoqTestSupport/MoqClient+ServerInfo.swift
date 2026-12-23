@@ -18,6 +18,29 @@ public struct MoqServerInfo: Codable, Equatable, Sendable {
     public func supports(_ capability: String) -> Bool { capabilities.contains(capability) }
 }
 
+/// What `GET /_admin/settings` reports: how the server was started.
+public struct MoqServerSettings: Codable, Equatable, Sendable {
+    /// Mock requests without a session are refused.
+    public let requireSession: Bool
+    public let captureRequestHeaders: Bool
+    public let captureRequestQuery: Bool
+    /// The bytes of each request body kept in history, `0` when bodies are not captured.
+    public let captureRequestBodies: Int
+    /// The largest mock request body accepted, in bytes.
+    public let maxBodySize: Int
+
+    public init(
+        requireSession: Bool, captureRequestHeaders: Bool, captureRequestQuery: Bool, captureRequestBodies: Int,
+        maxBodySize: Int
+    ) {
+        self.requireSession = requireSession
+        self.captureRequestHeaders = captureRequestHeaders
+        self.captureRequestQuery = captureRequestQuery
+        self.captureRequestBodies = captureRequestBodies
+        self.maxBodySize = maxBodySize
+    }
+}
+
 /// Capabilities a client has confirmed, so checks that run before every query cost one request.
 final class MoqCapabilityCache: @unchecked Sendable {
     private let lock = NSLock()
@@ -50,10 +73,16 @@ public struct MoqMissingCapabilitiesError: Error, CustomStringConvertible, Senda
 
 extension MoqClient {
     var versionURL: URL { baseURL.appendingPathComponent("_admin/version") }
+    var settingsURL: URL { baseURL.appendingPathComponent("_admin/settings") }
 
     /// The server's release, commit and capabilities.
     public func serverInfo() throws -> MoqServerInfo {
         try Self.decode(MoqServerInfo.self, from: send("GET", url: versionURL))
+    }
+
+    /// How the server was started. Needs the `server-settings` capability; an older server answers 404.
+    public func serverSettings() throws -> MoqServerSettings {
+        try Self.decode(MoqServerSettings.self, from: send("GET", url: settingsURL))
     }
 
     /// Throws ``MoqMissingCapabilitiesError`` unless the server supports every capability named.
@@ -76,6 +105,10 @@ extension MoqClient {
 extension MoqAsyncClient {
     public func serverInfo() async throws -> MoqServerInfo {
         try MoqClient.decode(MoqServerInfo.self, from: await client.sendAsync("GET", url: client.versionURL))
+    }
+
+    public func serverSettings() async throws -> MoqServerSettings {
+        try MoqClient.decode(MoqServerSettings.self, from: await client.sendAsync("GET", url: client.settingsURL))
     }
 
     public func requireCapabilities(_ capabilities: String...) async throws {

@@ -201,6 +201,20 @@ class MoqClientAssertionsTest {
     }
 
     @Test
+    fun `serverSettings decodes in both clients`() {
+        val json =
+            """{"requireSession":true,"captureRequestHeaders":true,"captureRequestQuery":false,""" +
+                """"captureRequestBodies":1024,"maxBodySize":2048}"""
+        responses += json
+        responses += json
+        val expected = MoqServerSettings(true, true, false, captureRequestBodies = 1024, maxBodySize = 2048)
+        val client = MoqClient(baseUrl)
+        assertEquals(expected, client.serverSettings())
+        assertEquals(expected, runBlocking { client.suspending.serverSettings() })
+        assertEquals(listOf("/_admin/settings", "/_admin/settings"), sent.map { it.path })
+    }
+
+    @Test
     fun `serverInfo decodes and requireCapabilities names what is missing`() {
         responses += """{"version":"1.2.3","commit":"abc","capabilities":["request-query"]}"""
         val info = MoqClient(baseUrl).serverInfo()

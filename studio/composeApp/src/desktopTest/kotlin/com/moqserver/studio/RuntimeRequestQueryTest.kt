@@ -77,6 +77,16 @@ class RuntimeRequestQueryTest {
 	}
 
 	@Test
+	fun `settings are read only from a server that reports them`() = runBlocking {
+		val calls = LinkedBlockingQueue<QueryCall>()
+		withQueryServer(capabilities = """["server-settings"]""", calls = calls) { url ->
+			val viewModel = queryViewModel(url, "{}")
+			inspectRuntime(viewModel, RuntimeAction.QUERY_REQUESTS)
+			assertEquals(listOf("/_admin/version", "/_admin/settings"), calls.map { it.path })
+		}
+	}
+
+	@Test
 	fun `server validation errors stay with the request query`() = runBlocking {
 		val calls = LinkedBlockingQueue<QueryCall>()
 		withQueryServer(
@@ -127,6 +137,14 @@ class RuntimeRequestQueryTest {
 		val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
 		server.createContext("/_admin/version") {
 			it.respond(calls, """{"capabilities":$capabilities}""", 200)
+		}
+		server.createContext("/_admin/settings") {
+			it.respond(
+				calls,
+				"""{"requireSession":true,"captureRequestHeaders":false,"captureRequestQuery":false,"captureRequestBodies":0,""" +
+					""""maxBodySize":5000000000}""",
+				200,
+			)
 		}
 		server.createContext("/_admin/requests/query") { it.respond(calls, response, responseStatus) }
 		server.start()

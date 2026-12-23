@@ -63,6 +63,16 @@ final class MoqClientInspectionTests: XCTestCase {
         XCTAssertNil(summary.diagnostics.first?.endpointId)
     }
 
+    func testServerSettingsDecode() async throws {
+        let expected = MoqServerSettings(
+            requireSession: true, captureRequestHeaders: true, captureRequestQuery: false, captureRequestBodies: 1024,
+            maxBodySize: 2048)
+        XCTAssertEqual(try client().serverSettings(), expected)
+        let settings = try await client().asyncClient.serverSettings()
+        XCTAssertEqual(settings, expected)
+        XCTAssertEqual(RoutingStub.lastURL?.path, "/_admin/settings")
+    }
+
     func testAsyncRejectionIsTyped() async {
         do {
             try await client().asyncClient.selectVariant("x", for: "GET", path: "/rejected")
@@ -114,6 +124,12 @@ private final class RoutingStub: URLProtocol {
         case ("POST", "/_admin/sessions"): return (200, #"{"id":"s-1"}"#)
         case ("GET", "/_admin/sessions"):
             return (200, #"[{"id":"s-1","createdAt":0,"lastUsedAt":0,"expiresAt":1800}]"#)
+        case ("GET", "/_admin/settings"):
+            return (
+                200,
+                #"{"requireSession":true,"captureRequestHeaders":true,"captureRequestQuery":false,"#
+                    + #""captureRequestBodies":1024,"maxBodySize":2048}"#
+            )
         case ("POST", "/_admin/reload"): return (200, #"{"endpoints":2,"scenarios":0,"sessions":1,"warnings":[]}"#)
         case (_, let path) where path.contains("rejected"): return (404, "missing")
         default: return (200, "{}")

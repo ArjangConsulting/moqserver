@@ -64,6 +64,19 @@ public data class MoqBundleDiagnostic(
 @Serializable
 internal data class EndpointCallCount(val currentCallCount: Int)
 
+/** What `GET /_admin/settings` reports: how the server was started. */
+@Serializable
+public data class MoqServerSettings(
+    /** Mock requests without a session are refused. */
+    val requireSession: Boolean,
+    val captureRequestHeaders: Boolean,
+    val captureRequestQuery: Boolean,
+    /** The bytes of each request body kept in history, `0` when bodies are not captured. */
+    val captureRequestBodies: Long,
+    /** The largest mock request body accepted, in bytes. */
+    val maxBodySize: Long,
+)
+
 /** What `GET /_admin/version` reports. [version] and [commit] are `null` for a server built from source. */
 @Serializable
 public data class MoqServerInfo(

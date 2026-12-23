@@ -138,6 +138,10 @@ public class MoqClient(
     public fun serverInfo(): MoqServerInfo =
         json.decodeFromString(MoqServerInfo.serializer(), send("GET", "/_admin/version"))
 
+    /** How the server was started. Needs the `server-settings` capability; an older server answers 404. */
+    public fun serverSettings(): MoqServerSettings =
+        json.decodeFromString(MoqServerSettings.serializer(), send("GET", "/_admin/settings"))
+
     /** Throws [MoqMissingCapabilitiesException] unless the server supports every capability named. */
     public fun requireCapabilities(vararg capabilities: String) {
         val info =

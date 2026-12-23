@@ -25,6 +25,7 @@ import com.moqserver.studio.domain.RuntimeInspectionState
 import com.moqserver.studio.domain.RuntimeQueryParameter
 import com.moqserver.studio.domain.RuntimeRequest
 import com.moqserver.studio.domain.RuntimeServerInfo
+import com.moqserver.studio.domain.RuntimeServerSettings
 import io.github.maniramezan.kmpcomponents.ContentRow
 import io.github.maniramezan.kmpcomponents.EmptyState
 import io.github.maniramezan.kmpcomponents.FlowLayout
@@ -66,6 +67,15 @@ private object RuntimeStrings {
 	const val NO_VERSION = "Server predates /_admin/version; newer runtime features may be missing."
 	const val CAPABILITIES = " · capabilities: "
 	const val NONE = "none"
+	const val SETTINGS = "Settings: "
+	const val SESSION_REQUIRED = "session required"
+	const val SESSION_OPTIONAL = "session optional"
+	const val CAPTURES = " · captures: "
+	const val CAPTURE_HEADERS = "headers"
+	const val CAPTURE_QUERY = "query"
+	const val CAPTURE_BODIES = "bodies up to "
+	const val BODY_LIMIT = " · request body limit: "
+	const val BYTES = " bytes"
 	const val REJECTED = "Rejected "
 	const val UNMATCHED = "Unmatched: no endpoint serves this path"
 	const val HEADERS = "Headers: "
@@ -79,13 +89,27 @@ private object RuntimeStrings {
 private const val HISTORY_TAB = 0
 private const val QUERY_TAB = 1
 
-/** One line describing the server's release and capabilities. */
+/** The server's release and capabilities, then its launch settings when it reports them. */
 internal fun serverSummary(info: RuntimeServerInfo): String {
 	if (!info.available) return RuntimeStrings.NO_VERSION
 	val release = info.version?.let { version -> info.commit?.let { "$version (${it.take(12)})" } ?: version }
 		?: RuntimeStrings.UNRELEASED
 	val capabilities = info.capabilities.ifEmpty { listOf(RuntimeStrings.NONE) }.joinToString(", ")
-	return RuntimeStrings.SERVER + release + RuntimeStrings.CAPABILITIES + capabilities
+	val server = RuntimeStrings.SERVER + release + RuntimeStrings.CAPABILITIES + capabilities
+	return listOfNotNull(server, info.settings?.let(::settingsSummary)).joinToString("\n")
+}
+
+/** One line describing how the server was started. */
+private fun settingsSummary(settings: RuntimeServerSettings): String {
+	val session = if (settings.requireSession) RuntimeStrings.SESSION_REQUIRED else RuntimeStrings.SESSION_OPTIONAL
+	val captures = listOfNotNull(
+		RuntimeStrings.CAPTURE_HEADERS.takeIf { settings.captureRequestHeaders },
+		RuntimeStrings.CAPTURE_QUERY.takeIf { settings.captureRequestQuery },
+		(RuntimeStrings.CAPTURE_BODIES + settings.captureRequestBodies + RuntimeStrings.BYTES)
+			.takeIf { settings.captureRequestBodies > 0 },
+	).ifEmpty { listOf(RuntimeStrings.NONE) }.joinToString(", ")
+	return RuntimeStrings.SETTINGS + session + RuntimeStrings.CAPTURES + captures +
+		RuntimeStrings.BODY_LIMIT + settings.maxBodySize + RuntimeStrings.BYTES
 }
 
 /** The supporting lines under a request: why it was answered or refused, then headers and claims. */

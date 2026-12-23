@@ -89,6 +89,10 @@ naming whatever the running server lacks, so a suite can fail fast on an outdate
 failing later on a missing route. The capability names are listed in
 [ADMIN_API.md](../../docs/ADMIN_API.md#get-_adminversion).
 
+`serverSettings()` returns how the server was started (`GET /_admin/settings`): whether it requires a
+session, what it captures and its body limit. Use it to check a shared server before a suite relies on
+those options.
+
 ### Asserting what the app sent
 
 The server evaluates these checks (`POST /_admin/requests/query`), so Swift, Kotlin and scripts
