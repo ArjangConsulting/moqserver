@@ -3,7 +3,7 @@ import Logging
 import MoqCore
 import Vapor
 
-private let logger = Logger(label: "moqserver.runtime.AdminHandler")
+private let defaultLogger = Logger(label: "moqserver.runtime.AdminHandler")
 
 /// Handles admin API requests for managing mock endpoints at runtime.
 public struct AdminHandler: Sendable {
@@ -16,6 +16,8 @@ public struct AdminHandler: Sendable {
     let credentialNames: RuntimeCredentialNames
     /// The project variables in effect, by name and source.
     let variables: RuntimeVariables
+    /// Where per-request lines go; replaceable so a test can read them.
+    var logger = defaultLogger
 
     public init(
         store: any MockStoring, config: ServerConfig? = nil, reloader: MockReloader? = nil,
@@ -34,7 +36,7 @@ public struct AdminHandler: Sendable {
     /// GET /_admin/endpoints — list all endpoints with variants and active variant.
     public func listEndpoints(req: Request) async throws -> [EndpointListItem] {
         try requireAdminAuth(req: req)
-        logger.info("Listing all endpoints")
+        logger.taggingSession(of: req).info("Listing all endpoints")
         let endpoints = await store.allEndpoints()
         let overrides = await store.allVariantOverrides()
 
@@ -59,7 +61,7 @@ public struct AdminHandler: Sendable {
     public func getEndpoint(req: Request) async throws -> EndpointDetail {
         try requireAdminAuth(req: req)
         let (endpoint, keyString, _) = try await resolveEndpoint(req: req)
-        logger.info("Getting endpoint details for \(keyString)")
+        logger.taggingSession(of: req).info("Getting endpoint details for \(keyString)")
         let activeVariant = await store.activeVariantOverride(for: keyString)
         let currentCallCount = await store.currentCallCount(for: keyString)
 
@@ -98,12 +100,13 @@ public struct AdminHandler: Sendable {
             guard times > 0 else { throw Abort(.badRequest, reason: "times must be 1 or more") }
             guard let runtime = store as? InMemoryMockStore else { throw Abort(.notImplemented) }
             await runtime.setVariantOverride(for: keyString, variant: variant.name, times: times)
-            logger.info("Active variant set to '\(variant.name)' for \(keyString) for \(times) request(s)")
+            logger.taggingSession(of: req).info(
+                "Active variant set to '\(variant.name)' for \(keyString) for \(times) request(s)")
             return MessageResponse(
                 message: "Active variant set to '\(variant.name)' for \(keyString) for the next \(times) request(s)")
         }
         await store.setVariantOverride(for: keyString, variant: variant.name)
-        logger.info("Active variant set to '\(variant.name)' for \(keyString)")
+        logger.taggingSession(of: req).info("Active variant set to '\(variant.name)' for \(keyString)")
         return MessageResponse(message: "Active variant set to '\(variant.name)' for \(keyString)")
     }
 
@@ -121,11 +124,11 @@ public struct AdminHandler: Sendable {
             return MessageResponse(message: "State reset for \(keyString)")
         case .callCount:
             await store.resetCallCount(for: keyString)
-            logger.info("Call count reset for \(keyString)")
+            logger.taggingSession(of: req).info("Call count reset for \(keyString)")
             return MessageResponse(message: "Call count reset for \(keyString)")
         case .variant, .none:
             await store.resetVariantOverride(for: keyString)
-            logger.info("Variant reset to default for \(keyString)")
+            logger.taggingSession(of: req).info("Variant reset to default for \(keyString)")
             return MessageResponse(message: "Variant reset to default for \(keyString)")
         }
     }
@@ -258,7 +261,7 @@ public struct AdminHandler: Sendable {
             return
         }
 
-        logger.warning("Admin auth failed for \(req.method) \(req.url.path)")
+        logger.taggingSession(of: req).warning("Admin auth failed for \(req.method) \(req.url.path)")
         var headers = HTTPFields()
         for challenge in challenges {
             headers.append(HTTPField(name: .wwwAuthenticate, value: challenge))

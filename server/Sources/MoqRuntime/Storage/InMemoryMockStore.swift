@@ -4,7 +4,8 @@ import MoqCore
 
 /// Thread-safe in-memory endpoint storage using Swift concurrency.
 public actor InMemoryMockStore: MockStoring {
-    private let logger = Logger(label: "moqserver.runtime.InMemoryMockStore")
+    /// A session's store tags its lines with the session id, so no call site has to.
+    let logger: Logger
     var endpoints: [EndpointKey: Endpoint] = [:]
     /// GraphQL endpoints stored separately: multiple endpoints can share the same key (POST /graphql).
     var graphqlEndpoints: [EndpointKey: [Endpoint]] = [:]
@@ -22,12 +23,19 @@ public actor InMemoryMockStore: MockStoring {
     var now: @Sendable () -> Date = { Date() }
     var requestHistory: [RequestTrace] = []
 
-    public init() {}
+    public init() {
+        self.init(logger: Logger(label: "moqserver.runtime.InMemoryMockStore"))
+    }
+
+    init(logger: Logger) {
+        self.logger = logger
+    }
 
     init(
         endpoints: [EndpointKey: Endpoint], graphqlEndpoints: [EndpointKey: [Endpoint]],
-        scenarios: [String: RuntimeScenario]
+        scenarios: [String: RuntimeScenario], logger: Logger
     ) {
+        self.logger = logger
         self.endpoints = endpoints
         self.graphqlEndpoints = graphqlEndpoints
         self.scenarios = scenarios

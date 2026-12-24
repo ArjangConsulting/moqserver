@@ -173,8 +173,10 @@ extension InMemoryMockStore {
         pruneExpiredRuntimeSessions()
         guard runtimeSessions.count < Self.maxRuntimeSessions else { throw RuntimeScenarioError.capacityExceeded }
         let id = UUID().uuidString
+        var sessionLogger = logger
+        sessionLogger[metadataKey: "session"] = "\(id)"
         runtimeSessions[id] = InMemoryMockStore(
-            endpoints: endpoints, graphqlEndpoints: graphqlEndpoints, scenarios: scenarios)
+            endpoints: endpoints, graphqlEndpoints: graphqlEndpoints, scenarios: scenarios, logger: sessionLogger)
         let created = now().timeIntervalSince1970
         runtimeSessionActivity[id] = RuntimeSessionInfo(id: id, createdAt: created, lastUsedAt: created)
         return id

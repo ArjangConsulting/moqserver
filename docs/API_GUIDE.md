@@ -68,7 +68,7 @@ moqserver serve --project my-api.moqproj --tls-cert cert.pem --tls-key key.pem
 
 The server validates the project before binding the port. If there are validation errors it prints them and exits without starting. It then starts the add-ons the bundle enables (see [ADDONS.md](ADDONS.md)); an add-on that refuses its config or bind address also stops startup.
 
-At the default `info` level, every matched request logs one access-log line — `METHOD path → status (endpoint=... variant=...)` — so "did the app actually call this endpoint, and which variant did it get?" is answerable from the server's own output. An unmatched request logs at `warning`. Pass `--log-level debug` for finer per-request detail (request routing, variant-selection reasoning, applied delay); `--log-level warning` or higher silences the access log. A request that sends `X-Mock-Session` carries it as `session=<id>` metadata on each of its log lines (including rejections), so `grep "session=<id>"` picks out one test run on a shared server.
+At the default `info` level, every matched request logs one access-log line — `METHOD path → status (endpoint=... variant=...)` — so "did the app actually call this endpoint, and which variant did it get?" is answerable from the server's own output. An unmatched request logs at `warning`. Pass `--log-level debug` for finer per-request detail (request routing, variant-selection reasoning, applied delay); `--log-level warning` or higher silences the access log. A request that sends `X-Mock-Session` carries it as `session=<id>` metadata on each of its log lines (mock and admin requests, including rejections and variant overrides), so `grep "session=<id>"` picks out one test run on a shared server.
 
 ### Project variables
 

@@ -4,8 +4,6 @@ import Logging
 import MoqCore
 import Vapor
 
-private let logger = Logger(label: "moqserver.runtime.RuntimeAdmin")
-
 extension RuntimeScenario: Content {}
 extension RequestTrace: Content {}
 extension RuntimeSessionInfo: Content {}
@@ -18,9 +16,11 @@ extension AdminHandler {
         guard let root = store as? InMemoryMockStore, let session = await root.runtimeSession(id) else {
             throw Abort(.notFound, reason: "Unknown mock session. Create one with POST /_admin/sessions.")
         }
-        return AdminHandler(
+        var handler = AdminHandler(
             store: session, config: config, settings: settings, credentialNames: credentialNames,
             variables: variables)
+        handler.logger = logger
+        return handler
     }
 
     /// POST /_admin/requests/query — evaluates a ``RequestQuery`` over the caller's history.
@@ -57,7 +57,7 @@ extension AdminHandler {
         } catch let error as RequestQueryError {
             throw Abort(.badRequest, reason: error.description)
         }
-        logger.debug("Request query matched \(result.count) row(s), ok=\(result.ok)")
+        logger.taggingSession(of: req).debug("Request query matched \(result.count) row(s), ok=\(result.ok)")
         return result
     }
 

@@ -83,6 +83,29 @@ struct RequestSessionLoggingTests {
         #expect(sink.lines.map(\.session) == [String(long.prefix(Logger.sessionMetadataLimit))])
     }
 
+    @Test("A session's variant override, set and reset through the admin API, is tagged")
+    func tagsOverrideLines() async throws {
+        let sink = LogSink()
+        let root = InMemoryMockStore(logger: sink.logger)
+        await root.register(makeTestEndpoint(method: .get, path: "/users"))
+        let id = try await root.createRuntimeSession()
+        let session = try #require(await root.runtimeSession(id))
+
+        await session.setVariantOverride(for: "GET /users", variant: "default")
+        await session.resetVariantOverride(for: "GET /users")
+        var admin = AdminHandler(store: session)
+        admin.logger = sink.logger
+        _ = try await admin.listEndpoints(req: request("/_admin/endpoints", session: id))
+        let tagged = sink.lines.filter { $0.session != nil }
+        for expected in ["Setting variant override", "Resetting variant override", "Listing all endpoints"] {
+            #expect(tagged.contains { $0.message.contains(expected) && $0.session == id })
+        }
+
+        let before = sink.lines.count
+        await root.setVariantOverride(for: "GET /users", variant: "default")
+        #expect(sink.lines.dropFirst(before).map(\.session) == [nil])
+    }
+
     @Test("Errors turned into responses by the middleware are tagged")
     func tagsMiddlewareErrors() async throws {
         struct Failing: Responder {
