@@ -5,7 +5,7 @@ import MoqAddonKit
 import MoqCore
 import Vapor
 
-private let logger = Logger(label: "moqserver.runtime.MockHandler")
+private let defaultLogger = Logger(label: "moqserver.runtime.MockHandler")
 
 /// Handles incoming requests by matching them to registered endpoints
 /// and selecting the appropriate response variant.
@@ -25,6 +25,8 @@ public struct MockHandler: Sendable {
     let captureRequestQuery: Bool
     /// Which header and query parameter names are credentials.
     let credentialNames: RuntimeCredentialNames
+    /// Where per-request lines go; replaceable so a test can read them.
+    var logger = defaultLogger
 
     public init(
         store: any MockStoring,
@@ -61,7 +63,8 @@ public struct MockHandler: Sendable {
     public func handleMethodNotAllowed(req: Request, allow: String) async throws -> Response {
         if let rejection = await missingSessionResponse(req: req) { return rejection }
         try await recordUnmatched(req: req, status: 405, reason: "method not allowed")
-        logger.warning("Method \(req.method) not allowed for \(req.url.path); allowed: \(allow)")
+        logger.taggingSession(of: req).warning(
+            "Method \(req.method) not allowed for \(req.url.path); allowed: \(allow)")
         let errorResponse = ErrorResponse(
             error: "Method \(req.method.rawValue) is not allowed for \(req.url.path)",
             code: "method_not_allowed",
@@ -78,7 +81,7 @@ public struct MockHandler: Sendable {
     /// A request named a session that doesn't exist (mistyped, expired, or already released). Record
     /// it in the global history so session checks see it, then answer 404 as before.
     private func unknownSession(req: Request, id: String, endpoint: String?) async -> Abort {
-        logger.warning("Rejected \(req.method) \(req.url.path): unknown X-Mock-Session")
+        logger.taggingSession(of: req).warning("Rejected \(req.method) \(req.url.path): unknown X-Mock-Session")
         if let root = store as? InMemoryMockStore {
             let facts = await requestFacts(for: req).addons
             await root.recordRequest(
@@ -122,7 +125,8 @@ public struct MockHandler: Sendable {
     /// history so the offending call is visible via `GET /_admin/requests` without a session.
     private func missingSessionResponse(req: Request) async -> Response? {
         guard requireSession, req.headers.first(name: .xMockSession) == nil else { return nil }
-        logger.warning("Rejected \(req.method) \(req.url.path): missing X-Mock-Session (--require-session)")
+        logger.taggingSession(of: req).warning(
+            "Rejected \(req.method) \(req.url.path): missing X-Mock-Session (--require-session)")
         if let root = store as? InMemoryMockStore {
             let facts = await requestFacts(for: req).addons
             await root.recordRequest(
@@ -150,7 +154,7 @@ public struct MockHandler: Sendable {
     }
 
     private func notFoundResponse(req: Request) -> Response {
-        logger.warning("No endpoint found for \(req.method) \(req.url.path)")
+        logger.taggingSession(of: req).warning("No endpoint found for \(req.method) \(req.url.path)")
         let errorResponse = ErrorResponse(
             error: "No mock endpoint found for \(req.method) \(req.url.path)",
             code: "endpoint_not_found",
@@ -180,6 +184,7 @@ public struct MockHandler: Sendable {
                 addons: addons, requireSession: requireSession, requestBodyCaptureLimit: requestBodyCaptureLimit,
                 captureRequestHeaders: captureRequestHeaders, captureRequestQuery: captureRequestQuery,
                 credentialNames: credentialNames)
+            handler.logger = logger
         }
         // Add-on facts (H2) are computed once, after the session is resolved and before auth, so
         // request_match.addons (H5) and the history row (H7) read the same values.
@@ -207,7 +212,7 @@ public struct MockHandler: Sendable {
     ) async throws -> HandlingOutcome {
         let method = HTTPMethodValue(rawValue: req.method.rawValue)
         let path = req.url.path
-        logger.debug("Handling request \(req.method) \(path) → \(matchedKey.path)")
+        logger.taggingSession(of: req).debug("Handling request \(req.method) \(path) → \(matchedKey.path)")
 
         // GraphQL endpoints share a single path; use operation-level store lookup.
         let endpoint: Endpoint
@@ -229,7 +234,7 @@ public struct MockHandler: Sendable {
             let rejectionDetail = SelectionDetail(
                 variant: nil, reason: "authentication failed", callNumber: nil,
                 rejection: authRejection(authOutcome))
-            logger.warning("Auth failed for \(req.method) \(req.url.path)")
+            logger.taggingSession(of: req).warning("Auth failed for \(req.method) \(req.url.path)")
             return HandlingOutcome(
                 response: authError,
                 selection: rejectionDetail)
@@ -284,7 +289,8 @@ public struct MockHandler: Sendable {
                     rejection: RequestRejection(
                         kind: .callCount, code: "call_count_exceeded",
                         message: "Call #\(callNumber) has no variant with a matching call_count"))
-                logger.warning("Call count exceeded for \(endpointKeyString): call #\(callNumber)")
+                logger.taggingSession(of: req).warning(
+                    "Call count exceeded for \(endpointKeyString): call #\(callNumber)")
                 let configuredCounts =
                     endpoint.variants.compactMap(\.callCount).sorted().map(String.init).joined(separator: ", ")
                 let errorResponse = ErrorResponse(
@@ -312,7 +318,8 @@ public struct MockHandler: Sendable {
             adminOverride: adminOverride,
             configOverride: config?.variantOverride(for: endpointKeyString)
         )
-        logger.debug("Variant selection for \(endpointKeyString): requested=\(variantName ?? "default")")
+        logger.taggingSession(of: req).debug(
+            "Variant selection for \(endpointKeyString): requested=\(variantName ?? "default")")
 
         guard
             let selected = selectVariant(
@@ -366,14 +373,14 @@ public struct MockHandler: Sendable {
         let selection = SelectionDetail(variant: variant.name, reason: source, callNumber: callNumber)
 
         if let packetLossResponse = simulatedPacketLossResponse(for: endpoint) {
-            logger.info("Simulated packet loss for \(endpointKeyString)")
+            logger.taggingSession(of: req).info("Simulated packet loss for \(endpointKeyString)")
             return HandlingOutcome(response: packetLossResponse, selection: selection)
         }
 
         // Apply delay
         let delay = effectiveDelay(for: endpoint, variant: variant, endpointKeyString: endpointKeyString)
         if let delay, delay > 0 {
-            logger.debug("Applying \(delay)s delay for \(endpointKeyString)")
+            logger.taggingSession(of: req).debug("Applying \(delay)s delay for \(endpointKeyString)")
             try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         }
 
@@ -404,7 +411,7 @@ public struct MockHandler: Sendable {
         // endpoint, and which variant did it get?" from outside the process. An unmatched
         // request already logs at .warning (handleNotFound above); a matched one was previously
         // silent unless --log-level debug unlocked the finer-grained lines above.
-        logger.info(
+        logger.taggingSession(of: req).info(
             "\(req.method) \(path) → \(variant.statusCode.code) (endpoint=\(endpointKeyString) variant=\(variant.name))"
         )
         return HandlingOutcome(
@@ -667,7 +674,8 @@ public struct MockHandler: Sendable {
             for: AddonRequest(
                 method: req.method.rawValue, path: req.url.path, query: query,
                 headers: headers, sessionID: req.headers.first(name: .xMockSession)))
-        logger.debug("Add-on facts for \(req.method) \(req.url.path): \(facts.values.keys.sorted())")
+        logger.taggingSession(of: req).debug(
+            "Add-on facts for \(req.method) \(req.url.path): \(facts.values.keys.sorted())")
         return RequestFacts(query: query, headers: headers, addons: facts)
     }
 

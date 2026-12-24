@@ -3,10 +3,12 @@ import Logging
 import MoqCore
 import Vapor
 
-private let logger = Logger(label: "moqserver.runtime.MockErrorMiddleware")
+private let defaultLogger = Logger(label: "moqserver.runtime.MockErrorMiddleware")
 
 /// Middleware that converts thrown errors into structured `ErrorResponse` JSON.
 struct MockErrorMiddleware: Middleware {
+    var logger = defaultLogger
+
     func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
         do {
             return try await next.respond(to: request)
@@ -25,7 +27,7 @@ struct MockErrorMiddleware: Middleware {
                     error: abortError.reason,
                     code: Self.statusToCode(abortError.status)
                 )
-                logger.warning(
+                logger.taggingSession(of: request).warning(
                     "Request error \(status.code): \(abortError.reason)",
                     metadata: [
                         "path": "\(request.url.path)",
@@ -37,7 +39,8 @@ struct MockErrorMiddleware: Middleware {
                     error: "An unexpected error occurred.",
                     code: "internal_error"
                 )
-                logger.error("Unexpected error handling \(request.method) \(request.url.path): \(error)")
+                logger.taggingSession(of: request).error(
+                    "Unexpected error handling \(request.method) \(request.url.path): \(error)")
             }
 
             headers.contentType = .json
